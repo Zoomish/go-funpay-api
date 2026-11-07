@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Документация пакета
+    url: https://pkg.go.dev/github.com/Zoomish/go-funpay-api
+    about: Сигнатуры, поля и ошибки методов
+  - name: Сообщить об уязвимости
+    url: https://github.com/Zoomish/go-funpay-api/security/advisories/new
+    about: Без golden_key, cookie и текста переписки

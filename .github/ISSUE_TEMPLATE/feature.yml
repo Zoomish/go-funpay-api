@@ -1,0 +1,30 @@
+name: Предложение
+description: Какого действия продавца не хватает текущим методам
+title: "[предложение] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Пакет — клиент кабинета, не бот и не автовыдача. Платёжный FunPay с funpay.readme.io сюда не относится.
+  - type: textarea
+    id: action
+    attributes:
+      label: Какое действие продавца нужно
+      description: Страница кабинета и что с неё читается или что туда отправляется.
+    validations:
+      required: true
+  - type: textarea
+    id: gap
+    attributes:
+      label: Почему текущих методов мало
+      description: Profile, Balance, Poll, SendMessage, Offer, SaveOffer, Raise, Refund.
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Это по-прежнему один вызов клиента
+      options:
+        - label: Вызывающий сам решает, когда повторять опрос, и сам хранит golden_key
+          required: true

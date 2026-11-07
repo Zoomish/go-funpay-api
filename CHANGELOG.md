@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 1.1.0
 
 - Короткий godoc пакета и README со ссылкой на pkg.go.dev.

@@ -86,3 +86,7 @@ events, err := runner.Poll(ctx)
 | `ErrParse` | Страница или JSON не разобраны. Пустой успех вместо этого не возвращается. |
 
 Вёрстка funpay.com может измениться. Тогда метод вернёт `ErrParse`.
+
+## Участие
+
+Баг, вопрос и предложение — через шаблоны [issues](https://github.com/Zoomish/go-funpay-api/issues/new/choose). Как устроен вклад: [CONTRIBUTING.md](CONTRIBUTING.md). Секрет и ложный успех мутации не кладут в issue: [SECURITY.md](SECURITY.md). Куда писать в остальных случаях: [SUPPORT.md](SUPPORT.md).

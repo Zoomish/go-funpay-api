@@ -1,0 +1,28 @@
+name: Вопрос
+description: Не сходится README, godoc и то, что возвращает метод
+title: "[вопрос] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Сигнатуры смотрите на pkg.go.dev. Секреты, cookie и переписку в вопрос не вставляют.
+  - type: input
+    id: method
+    attributes:
+      label: Метод
+      placeholder: Poll
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: Что уже пробовали
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: На чём остановились
+    validations:
+      required: true

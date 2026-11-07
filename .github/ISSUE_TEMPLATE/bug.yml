@@ -1,0 +1,86 @@
+name: Баг
+description: Метод ведёт себя не так, как написано в godoc
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Не вставляйте `golden_key`, cookie, csrf, переписку и id чужих заказов. Страницу площадки приложите только после того, как из неё вычищены эти поля.
+  - type: input
+    id: module
+    attributes:
+      label: Версия модуля
+      description: Тег или вывод `go list -m github.com/Zoomish/go-funpay-api`.
+      placeholder: v1.1.0
+    validations:
+      required: true
+  - type: input
+    id: go
+    attributes:
+      label: Версия Go
+      placeholder: go1.26.0
+    validations:
+      required: true
+  - type: dropdown
+    id: method
+    attributes:
+      label: Метод
+      options:
+        - New
+        - Refresh
+        - Profile
+        - Balance
+        - Poll
+        - SendMessage
+        - Offer
+        - SaveOffer
+        - Raise
+        - Refund
+        - другое
+    validations:
+      required: true
+  - type: dropdown
+    id: error
+    attributes:
+      label: Какая ошибка вернулась
+      options:
+        - ErrGoldenKeyRequired
+        - ErrUserAgentRequired
+        - ErrLocale
+        - ErrBaseURL
+        - ErrArgument
+        - ErrSession
+        - ErrUnauthenticated
+        - ErrForbidden
+        - ErrRateLimited
+        - ErrMessageFlood
+        - ErrRaiseCooldown
+        - ErrRaiseIncomplete
+        - ErrParse
+        - ErrBodyTooLarge
+        - APIError или StatusError
+        - ошибки не было, неверные данные
+        - не знаю
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что должно было произойти
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло
+      description: Текст ошибки можно оставить. Секреты удалите.
+    validations:
+      required: true
+  - type: textarea
+    id: fixture
+    attributes:
+      label: Кусок ответа площадки
+      description: Нужен, если дело в разборе страницы или JSON. Секреты и чужие заказы вычистите.
+    validations:
+      required: false
