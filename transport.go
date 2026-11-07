@@ -246,6 +246,58 @@ func (c *Client) jsonError(status int, body []byte) error {
 	}
 }
 
+func jsonAPIResult(status int, body []byte, secret string) error {
+	if status != http.StatusOK || !jsonObject(body) {
+		return fmt.Errorf("%w: json", ErrParse)
+	}
+	trim := bytes.TrimSpace(body)
+	var doc struct {
+		Error  json.RawMessage `json:"error"`
+		Errors json.RawMessage `json:"errors"`
+		Msg    string          `json:"msg"`
+	}
+	if err := json.Unmarshal(trim, &doc); err != nil {
+		return fmt.Errorf("%w: json", ErrParse)
+	}
+	if text, bad := actionProblem(doc.Error, doc.Msg); bad {
+		return &APIError{Status: status, Message: redact(secret, text)}
+	}
+	if code, text, bad := jsonProblem(doc.Errors); bad {
+		return &APIError{
+			Status:  status,
+			Code:    redact(secret, code),
+			Message: redact(secret, text),
+		}
+	}
+	return nil
+}
+
+func actionProblem(raw json.RawMessage, msg string) (string, bool) {
+	val := bytes.TrimSpace(raw)
+	if len(val) == 0 || string(val) == "null" || string(val) == "false" {
+		return "", false
+	}
+	fallback := strings.TrimSpace(msg)
+	var text string
+	if err := json.Unmarshal(val, &text); err == nil {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return "", false
+		}
+		if fallback != "" {
+			return fallback, true
+		}
+		return text, true
+	}
+	if string(val) == "true" {
+		if fallback != "" {
+			return fallback, true
+		}
+		return "true", true
+	}
+	return "", false
+}
+
 func jsonProblem(raw json.RawMessage) (code, msg string, ok bool) {
 	if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "null" || string(raw) == "false" {
 		return "", "", false

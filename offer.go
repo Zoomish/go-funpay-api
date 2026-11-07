@@ -89,14 +89,11 @@ func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 		form.Set(key, value)
 	}
 	form.Set("csrf_token", csrf)
-	status, body, err := c.postForm(ctx, "/lots/offerSave", form, true)
+	status, body, err := c.postForm(ctx, "/lots/offerSave", form, false)
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK || !jsonObject(body) {
-		return fmt.Errorf("%w: json", ErrParse)
-	}
-	return nil
+	return jsonAPIResult(status, body, c.goldenKey)
 }
 
 // Raise поднимает лоты игры. nodeIDs передаёт вызывающий.

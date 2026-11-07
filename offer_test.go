@@ -108,9 +108,12 @@ func TestSaveOfferJSON(t *testing.T) {
 	pages := []struct {
 		body    string
 		wantErr bool
+		message string
 	}{
 		{body: `{}`},
-		{body: `{"errors":{"price":"bad"}}`, wantErr: true},
+		{body: `{"error":false}`},
+		{body: `{"errors":{"price":"bad"}}`, wantErr: true, message: "price=bad"},
+		{body: `{"error":true,"msg":"нельзя"}`, wantErr: true, message: "нельзя"},
 		{body: `not-json`, wantErr: true},
 	}
 	for _, page := range pages {
@@ -126,6 +129,12 @@ func TestSaveOfferJSON(t *testing.T) {
 			if page.wantErr {
 				if err == nil {
 					t.Fatal("expected error")
+				}
+				if page.message != "" {
+					var api *APIError
+					if !errors.As(err, &api) || api.Message != page.message {
+						t.Fatalf("got %v", err)
+					}
 				}
 				return
 			}
