@@ -49,32 +49,7 @@ func (c *Client) Offer(ctx context.Context, offerID int64) (Offer, error) {
 	if err != nil {
 		return Offer{}, err
 	}
-	form, err := parse.ParseOfferForm(body)
-	if err != nil {
-		return Offer{}, fmt.Errorf("%w: %v", ErrParse, err)
-	}
-	price, err := parse.ParseDecimal(form.Fields["price"], form.Currency)
-	if err != nil {
-		return Offer{}, fmt.Errorf("%w: %v", ErrParse, err)
-	}
-	amount, err := strconv.ParseInt(strings.TrimSpace(form.Fields["amount"]), 10, 64)
-	if err != nil {
-		return Offer{}, fmt.Errorf("%w: amount", ErrParse)
-	}
-	id := offerID
-	if raw := strings.TrimSpace(form.Fields["offer_id"]); raw != "" {
-		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 {
-			id = n
-		}
-	}
-	return Offer{
-		ID:     id,
-		Price:  Money{Minor: price.Minor, Currency: price.Currency},
-		Amount: amount,
-		Active: form.Fields["active"] == "on",
-		Title:  offerTitle(form.Fields),
-		Fields: form.Fields,
-	}, nil
+	return offerFromForm(offerID, body)
 }
 
 func offerTitle(fields map[string]string) string {

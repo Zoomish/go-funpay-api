@@ -1,0 +1,112 @@
+package funpay
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/Zoomish/go-funpay-api/internal/parse"
+)
+
+const (
+	OrderUnpaid            = "unpaid"
+	OrderPaid              = "paid"
+	OrderClosed            = "closed"
+	OrderRefunded          = "refunded"
+	OrderPartiallyRefunded = "partially_refunded"
+)
+
+// Order — заказ из POST /api/orders/get.
+// Amount — сумма заказа. Quantity — число единиц в type_data.
+// ChatNode — имя узла чата, не числовой id закладки.
+type Order struct {
+	ID          string
+	Status      string
+	Amount      Money
+	Quantity    int64
+	BuyerID     int64
+	BuyerName   string
+	SellerID    int64
+	SellerName  string
+	ChatNode    string
+	NodeID      int64
+	GameID      int64
+	Description string
+	Player      string
+	Secrets     []string
+	Review      *Review
+}
+
+// Review — отзыв к заказу. Nil, если текста, оценки и ответа нет.
+type Review struct {
+	Rating int
+	Text   string
+	Reply  string
+	Hidden bool
+}
+
+// Order читает один заказ. HTML-список продаж этот метод не заменяет.
+func (c *Client) Order(ctx context.Context, orderID string) (Order, error) {
+	id := strings.TrimPrefix(strings.TrimSpace(orderID), "#")
+	if id == "" {
+		return Order{}, fmt.Errorf("%w: order id", ErrArgument)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"order_uids": []string{id},
+		"include":    []string{"details", "users", "review"},
+	})
+	if err != nil {
+		return Order{}, fmt.Errorf("funpay: order: %w", err)
+	}
+	header := make(http.Header)
+	header.Set("Content-Type", "application/json")
+	header.Set("Accept-Language", string(c.locale))
+	status, _, body, _, err := c.do(ctx, request{
+		method:     http.MethodPost,
+		path:       "/api/orders/get",
+		header:     header,
+		body:       payload,
+		idempotent: true,
+	})
+	if err != nil {
+		return Order{}, err
+	}
+	if status != http.StatusOK {
+		return Order{}, &StatusError{Status: status}
+	}
+	got, err := parse.ParseOrder(body, id)
+	if err != nil {
+		return Order{}, fmt.Errorf("%w: %v", ErrParse, err)
+	}
+	return orderFrom(got), nil
+}
+
+func orderFrom(got parse.OrderData) Order {
+	out := Order{
+		ID:          got.ID,
+		Status:      got.Status,
+		Amount:      Money{Minor: got.Minor, Currency: got.Currency},
+		Quantity:    got.Quantity,
+		BuyerID:     got.BuyerID,
+		BuyerName:   got.BuyerName,
+		SellerID:    got.SellerID,
+		SellerName:  got.SellerName,
+		ChatNode:    got.ChatNode,
+		NodeID:      got.NodeID,
+		GameID:      got.GameID,
+		Description: got.Description,
+		Player:      got.Player,
+		Secrets:     got.Secrets,
+	}
+	if got.Review != nil {
+		out.Review = &Review{
+			Rating: got.Review.Rating,
+			Text:   got.Review.Text,
+			Reply:  got.Review.Reply,
+			Hidden: got.Review.Hidden,
+		}
+	}
+	return out
+}

@@ -168,3 +168,23 @@ func tradeID(attrs map[string]string) string {
 	}
 	return last
 }
+
+func TradeContinue(body []byte) string {
+	z := htmlparser.NewTokenizer(bytes.NewReader(body))
+	for {
+		tt := z.Next()
+		switch tt {
+		case htmlparser.ErrorToken:
+			return ""
+		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken:
+			name, hasAttr := z.TagName()
+			if string(name) != "input" {
+				continue
+			}
+			attrs := tagAttrs(z, hasAttr)
+			if attrs["name"] == "continue" {
+				return strings.TrimSpace(attrs["value"])
+			}
+		}
+	}
+}
