@@ -1,6 +1,9 @@
 # go-funpay-api
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/Zoomish/go-funpay-api.svg)](https://pkg.go.dev/github.com/Zoomish/go-funpay-api)
+[![CI](https://github.com/Zoomish/go-funpay-api/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Zoomish/go-funpay-api/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Zoomish/go-funpay-api)](https://github.com/Zoomish/go-funpay-api/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Клиент на Go для продавца [funpay.com](https://funpay.com). Это не платёжный сервис с funpay.readme.io и не бот.
 
