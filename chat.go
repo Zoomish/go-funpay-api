@@ -19,8 +19,10 @@ type SentMessage struct {
 }
 
 // SendMessage отправляет текст в чат. Запрос не повторяется.
-// runner, если не nil, после успешного разбора текста вызывает RememberOutgoing и не подставляет tag текущего Poll.
-// ErrParse здесь значит, что ответ не прочитан: сообщение могло уйти, и следующий Poll может показать его как входящее.
+// runner, если не nil и в ответе есть id сообщения, вызывает RememberOutgoing и не подставляет tag текущего Poll.
+// Id сообщения берётся из data-node-msg закладки в том же ответе. Узла chat_node там нет.
+// Если нет и закладки, а текст принят, [SentMessage.ID] равен 0 и следующий Poll может показать его как входящее.
+// ErrParse значит, что приёма нет и текст в ответе не найден.
 // До отправки пустой текст и неположительный chatID — [ErrArgument], пустая сессия — [ErrSession].
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, runner *Runner) (SentMessage, error) {
 	text = strings.TrimSpace(text)
@@ -45,13 +47,16 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, run
 		}
 		return SentMessage{}, &APIError{Status: status, Message: redact(c.goldenKey, sent.ResponseError)}
 	}
-	if !sent.HasNode || sent.ID <= 0 || !sent.HasText {
-		return SentMessage{}, fmt.Errorf("%w: message", ErrParse)
+	if sent.HasNode && sent.ID > 0 && sent.HasText {
+		if runner != nil {
+			runner.RememberOutgoing(chatID, sent.ID)
+		}
+		return SentMessage{ID: sent.ID, ChatID: chatID, Text: sent.Text}, nil
 	}
-	if runner != nil {
-		runner.RememberOutgoing(chatID, sent.ID)
+	if sent.Accepted && !sent.HasNode {
+		return SentMessage{ChatID: chatID, Text: text}, nil
 	}
-	return SentMessage{ID: sent.ID, ChatID: chatID, Text: sent.Text}, nil
+	return SentMessage{}, fmt.Errorf("%w: message", ErrParse)
 }
 
 func (c *Client) postMessage(ctx context.Context, csrf string, userID, chatID int64, text string) (int, []byte, error) {

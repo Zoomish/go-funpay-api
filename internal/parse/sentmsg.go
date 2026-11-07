@@ -17,6 +17,7 @@ type Sent struct {
 	ResponseError string
 	HasNode       bool
 	HasText       bool
+	Accepted      bool
 }
 
 func ParseSent(body []byte, chatID int64) (Sent, error) {
@@ -25,11 +26,15 @@ func ParseSent(body []byte, chatID int64) (Sent, error) {
 		return Sent{}, fmt.Errorf("%w: json", errChat)
 	}
 	var sent Sent
-	if raw, ok := top["response"]; ok && len(bytes.TrimSpace(raw)) > 0 && string(bytes.TrimSpace(raw)) != "null" {
-		msg, bad := responseError(raw)
-		if bad {
-			sent.ResponseError = msg
-			return sent, nil
+	if raw, ok := top["response"]; ok {
+		trim := bytes.TrimSpace(raw)
+		if len(trim) > 0 && trim[0] == '{' {
+			msg, bad := responseError(raw)
+			if bad {
+				sent.ResponseError = msg
+				return sent, nil
+			}
+			sent.Accepted = true
 		}
 	}
 	var doc struct {
@@ -62,7 +67,40 @@ func ParseSent(body []byte, chatID int64) (Sent, error) {
 		}
 		return sent, nil
 	}
+	if mark, ok := sentBookmark(doc.Objects, chatID); ok {
+		sent.HasNode = true
+		sent.ID = mark.MessageID
+		sent.HasText = true
+		sent.Text = mark.Text
+	}
 	return sent, nil
+}
+
+func sentBookmark(objects []struct {
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}, chatID int64) (Bookmark, bool) {
+	for _, obj := range objects {
+		if obj.Type != "chat_bookmarks" {
+			continue
+		}
+		var data struct {
+			HTML *string `json:"html"`
+		}
+		if json.Unmarshal(obj.Data, &data) != nil || data.HTML == nil {
+			continue
+		}
+		marks, err := ParseBookmarks([]byte(*data.HTML))
+		if err != nil {
+			continue
+		}
+		for _, mark := range marks {
+			if mark.ID == chatID && mark.HasText && mark.MessageID > 0 {
+				return mark, true
+			}
+		}
+	}
+	return Bookmark{}, false
 }
 
 func responseError(raw json.RawMessage) (string, bool) {

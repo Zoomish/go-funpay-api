@@ -20,7 +20,8 @@ func ParseDisplay(raw string) (Sum, error) {
 	if !ok {
 		return Sum{}, fmt.Errorf("%w: currency", errMoney)
 	}
-	minor, err := minorParts(stripGroups(number), ',')
+	number, sep := displaySep(stripGroups(number))
+	minor, err := minorParts(number, sep)
 	if err != nil {
 		return Sum{}, err
 	}
@@ -49,6 +50,21 @@ func splitCurrency(raw string) (string, string, bool) {
 		return strings.TrimSpace(strings.TrimSuffix(s, "€")), "EUR", true
 	default:
 		return "", "", false
+	}
+}
+
+func displaySep(s string) (string, byte) {
+	dot := strings.LastIndexByte(s, '.')
+	comma := strings.LastIndexByte(s, ',')
+	switch {
+	case dot >= 0 && comma >= 0 && dot > comma:
+		return strings.ReplaceAll(s, ",", ""), '.'
+	case dot >= 0 && comma >= 0:
+		return strings.ReplaceAll(s, ".", ""), ','
+	case dot >= 0:
+		return s, '.'
+	default:
+		return s, ','
 	}
 }
 

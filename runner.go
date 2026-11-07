@@ -1,6 +1,7 @@
 package funpay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
+
+var errRunnerQuiet = errors.New("funpay: runner quiet")
 
 // Runner опрашивает новые заказы и сообщения одним тиком.
 // Один экземпляр обслуживает один поток. Цикл и пауза между тиками живут у вызывающего.
@@ -73,6 +76,9 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 		return nil, err
 	}
 	html, nextChat, nextOrder, err := parseRunner(runnerBody)
+	if errors.Is(err, errRunnerQuiet) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -234,6 +240,9 @@ func parseRunner(body []byte) (string, string, string, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil || len(top["objects"]) == 0 || string(top["objects"]) == "null" {
 		return "", "", "", fmt.Errorf("%w: runner", ErrParse)
+	}
+	if bytes.Equal(bytes.TrimSpace(top["objects"]), []byte("[]")) {
+		return "", "", "", errRunnerQuiet
 	}
 	var doc struct {
 		Objects []struct {

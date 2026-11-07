@@ -312,6 +312,59 @@ func TestSendMessageWithoutTextNode(t *testing.T) {
 	}
 }
 
+func TestSendMessageAcceptedWithoutNode(t *testing.T) {
+	t.Parallel()
+	pages := []string{
+		`{"response":{}}`,
+		`{"response":{"error":false},"objects":[]}`,
+	}
+	for _, page := range pages {
+		t.Run(page, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, page)
+			}))
+			t.Cleanup(srv.Close)
+			c := testClient(t, srv, Options{})
+			c.setSession("csrf-test", 42)
+			sent, err := c.SendMessage(context.Background(), 10, "Sorry, no.", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sent.ID != 0 || sent.ChatID != 10 || sent.Text != "Sorry, no." {
+				t.Fatalf("%#v", sent)
+			}
+		})
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"objects":[]}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	if _, err := c.SendMessage(context.Background(), 10, "Sorry, no.", nil); !errors.Is(err, ErrParse) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestSendMessageIDFromBookmark(t *testing.T) {
+	t.Parallel()
+	const page = `{"response":{"error":null},"objects":[{"type":"chat_bookmarks","data":{"html":"<div class=\"contact-list\"><a class=\"contact-item\" data-id=\"10\" data-node-msg=\"77\"><div class=\"media-user-name\">Bob</div><div class=\"contact-item-message\">not interested, sorry</div></a></div>"}},{"type":"orders_counters","data":{"buyer":0,"seller":0}}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	sent, err := c.SendMessage(context.Background(), 10, "not interested, sorry", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.ID != 77 || sent.ChatID != 10 || sent.Text != "not interested, sorry" {
+		t.Fatalf("%#v", sent)
+	}
+}
+
 func runnerPage(chatID, msgID int64, text string) []byte {
 	html := fmt.Sprintf(`<div class="contact-list"><a class="contact-item" data-id="%d" data-node-msg="%d" data-user-msg="1"><div class="media-user-name">Alice</div><div class="contact-item-message">%s</div></a></div>`, chatID, msgID, text)
 	raw, _ := json.Marshal(map[string]any{

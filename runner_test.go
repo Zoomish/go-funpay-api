@@ -323,3 +323,34 @@ func TestPollRebuildsCSRF(t *testing.T) {
 		t.Fatalf("session %s %d", csrf, id)
 	}
 }
+
+func TestPollQuietSecondTick(t *testing.T) {
+	t.Parallel()
+	tick := readTestdata(t, "testdata/runner_tick1.json")
+	trade := readTestdata(t, "testdata/orders_trade.html")
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/runner/":
+			if n.Add(1) == 1 {
+				_, _ = w.Write(tick)
+				return
+			}
+			_, _ = io.WriteString(w, `{"objects":[],"response":false}`)
+		case "/orders/trade":
+			_, _ = w.Write(trade)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	if events, err := runner.Poll(context.Background()); err != nil || events != nil {
+		t.Fatalf("first %v %#v", err, events)
+	}
+	if events, err := runner.Poll(context.Background()); err != nil || events != nil {
+		t.Fatalf("quiet %v %#v", err, events)
+	}
+}

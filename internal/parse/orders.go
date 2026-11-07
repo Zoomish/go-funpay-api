@@ -58,6 +58,12 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 				if opensScope(tt, tag) {
 					itemDepth++
 					if field != "" {
+						if tag == "div" && hasClass(attrs["class"], "media-user-name") {
+							field = "buyername"
+							fieldDepth = 1
+							buf.Reset()
+							continue
+						}
 						fieldDepth++
 						continue
 					}
@@ -107,6 +113,10 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 					text := strings.TrimSpace(buf.String())
 					switch field {
 					case "buyer":
+						if item.Buyer == "" {
+							item.Buyer = text
+						}
+					case "buyername":
 						item.Buyer = text
 					case "status":
 						item.Status = text

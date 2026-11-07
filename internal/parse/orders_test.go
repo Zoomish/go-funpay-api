@@ -45,6 +45,10 @@ func TestParseTradeWithoutID(t *testing.T) {
 	if !errors.Is(err, errOrder) {
 		t.Fatalf("guest %v", err)
 	}
+	refunded, err := ParseTrade([]byte(`<div class="dyn-table"><a class="tc-item warning" href="/orders/VTWMEWKK/"><div class="tc-user"><div class="media-user-name"><span>yulong8808</span></div><div class="media-user-status">онлайн</div></div><div class="tc-status">Возврат</div><div class="tc-price">10 000.00 <span class="unit">₽</span></div></a></div>`))
+	if err != nil || len(refunded) != 1 || refunded[0].ID != "VTWMEWKK" || refunded[0].Buyer != "yulong8808" || refunded[0].Status != "Возврат" || !refunded[0].HasPrice || refunded[0].Price.Minor != 1000000 {
+		t.Fatalf("refunded %#v %v", refunded, err)
+	}
 	empty, err := ParseTrade([]byte(`<div class="dyn-table"></div>`))
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty %#v %v", empty, err)
