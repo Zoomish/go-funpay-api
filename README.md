@@ -5,15 +5,21 @@
 [![Release](https://img.shields.io/github/v/release/Zoomish/go-funpay-api)](https://github.com/Zoomish/go-funpay-api/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Клиент на Go для продавца [funpay.com](https://funpay.com). Это не платёжный сервис с funpay.readme.io и не бот.
+Клиент на Go для продавца [funpay.com](https://funpay.com). У площадки нет публичного API: пакет ходит в те же страницы и POST, что и кабинет продавца.
+
+Это не платёжный сервис с funpay.readme.io, не бот и не автовыдача. Один `Client` — один `golden_key`.
+
+Нужен Go 1.26. Сигнатуры и ошибки методов — на [pkg.go.dev](https://pkg.go.dev/github.com/Zoomish/go-funpay-api).
+
+## Установка
 
 ```bash
 go get github.com/Zoomish/go-funpay-api
 ```
 
-Нужен Go 1.26. Документация пакета — на [pkg.go.dev](https://pkg.go.dev/github.com/Zoomish/go-funpay-api).
+`golden_key` — секрет сессии из cookie браузера. Библиотека не пишет его в текст ошибок. Прокси и таймаут задаются своим `http.Client` в `Options.HTTPClient`. Локаль по умолчанию `ru`; `en` и `uk` добавляют префикс только к страницам, не к `/api/` и `/runner/`. После `New` локаль и `BaseURL` не меняются.
 
-`golden_key` — секрет сессии. Библиотека не пишет его в текст ошибок. Прокси и таймаут задаются своим `http.Client` в `Options.HTTPClient`.
+## Старт
 
 ```go
 c, err := funpay.New(funpay.Options{
@@ -29,4 +35,54 @@ if err = c.Refresh(ctx); err != nil {
 }
 ```
 
-Дальше тот же клиент читает события, пишет в чат и делает возврат. Что именно видит `Poll`, записано в godoc метода. Живой запуск — в [examples/seller](examples/seller).
+`Refresh` читает `userId` и csrf с главной. Пока сессия пустая, методы с csrf возвращают `ErrSession`.
+
+## Методы
+
+| Метод | Что делает |
+| --- | --- |
+| `Profile` | Ник и бейдж баланса с главной. Заодно обновляет csrf. |
+| `Balance` | RUB, USD и EUR со страницы лота. Сессия не нужна. |
+| `Poll` | Один тик: новые заказы и новые сообщения. |
+| `SendMessage` | Текст в чат. Запрос не повторяется. |
+| `Offer` | Форма редактирования лота. |
+| `SaveOffer` | Сохраняет `Fields` и подставляет csrf из сессии. |
+| `Raise` | Поднимает лоты. Id игры и узлов передаёте вы. |
+| `Refund` | Возврат по id заказа. Ведущая `#` снимается. |
+
+Суммы — `Money`: `Minor` хранит сотые (`1 250,50 ₽` это `125050` и `RUB`), без `float64`.
+
+`SaveOffer` отправляет только карту `Fields`. `Price`, `Amount`, `Active` и `Title` заполняются при чтении и в POST сами не уходят. Успех сохранения и возврата — JSON без `error` и без непустого `errors`.
+
+## Опрос
+
+Цикл и пауза между тиками живут у вызывающего. Один `Runner` обслуживает одну горутину.
+
+```go
+runner := funpay.NewRunner(c)
+if _, err = runner.Poll(ctx); err != nil { // снимок, событий нет
+    return err
+}
+events, err := runner.Poll(ctx)
+```
+
+Повторный `Poll` смотрит первую страницу `/orders/trade` и последнюю реплику каждой закладки. Смена статуса того же заказа молчит. Id, который ушёл с первой страницы и вернулся, снова новый. Узел чата без текста событие не даёт, но сдвигает курсор.
+
+Если `SendMessage` разобрал ответ и в него передан тот же `Runner`, своё сообщение не придёт следующим событием. `ErrParse` после отправки значит, что ответ не прочитан: сообщение могло уйти и прийти как входящее.
+
+Живой запуск — в [examples/seller](examples/seller).
+
+## Ошибки
+
+| Ошибка | Когда |
+| --- | --- |
+| `ErrArgument` | Плохой аргумент, запрос не ушёл. |
+| `ErrSession` | Нет csrf. |
+| `ErrUnauthenticated` | Ответ ушёл на страницу логина. |
+| `ErrForbidden` | HTTP 403. |
+| `ErrRateLimited` | HTTP 429. Повтор только у идемпотентного запроса, пауза не длиннее 30 секунд. |
+| `ErrMessageFlood` | Площадка отказала писать в чат слишком часто. |
+| `ErrRaiseCooldown` | Поднимать лот рано. Длительность берётся из поля `wait`. |
+| `ErrParse` | Страница или JSON не разобраны. Пустой успех вместо этого не возвращается. |
+
+Вёрстка funpay.com может измениться. Тогда метод вернёт `ErrParse`.
