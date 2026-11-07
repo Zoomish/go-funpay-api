@@ -16,7 +16,7 @@ import (
 var errRunnerQuiet = errors.New("funpay: runner quiet")
 
 // Runner опрашивает новые заказы и сообщения одним тиком.
-// Один экземпляр обслуживает один поток. Цикл и пауза между тиками живут у вызывающего.
+// Цикл и пауза между тиками живут у вызывающего. На один Runner приходится один Poll.
 type Runner struct {
 	client *Client
 
@@ -55,13 +55,15 @@ func (r *Runner) remember(chatID, messageID int64) {
 	set[messageID] = struct{}{}
 }
 
-// Poll делает один POST /runner/ и один GET первой страницы /orders/trade.
+// Poll делает POST /runner/. Если objects не пустой, ещё GET /orders/trade.
+// Пустой objects возвращает nil без GET и не меняет снимок.
 // Первый успешный тик запоминает снимок и возвращает nil.
 // Новый заказ — это id, которого не было на прошлой первой странице; смена статуса того же id молчит.
 // Id, ушедший со страницы и вернувшийся, снова новый.
-// Новое сообщение — последняя реплика закладки с большим data-node-msg и текстом.
-// Узел без текста событие не даёт, но сдвигает запомненный id.
-// Один Runner обслуживает одну горутину.
+// Новое сообщение — последняя реплика закладки с большим data-node-msg и непустым текстом.
+// Пустой текст событие не даёт, но сдвигает запомненный id.
+// Чат, которого нет в этом ответе, остаётся в снимке: тот же id молчит.
+// RememberOutgoing можно звать рядом с единственным Poll. Второй Poll нельзя: мьютекс не покрывает оба HTTP-запроса.
 func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	csrf, userID := r.client.session()
 	if csrf == "" || userID <= 0 {
@@ -84,7 +86,7 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	}
 	bookmarks, err := parse.ParseBookmarks([]byte(html))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrParse, err)
+		return nil, r.client.parseErr(err)
 	}
 	_, _, tradeBody, _, err := r.client.do(ctx, request{
 		method:     http.MethodGet,
@@ -94,9 +96,9 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	orders, err := parse.ParseTrade(tradeBody)
+	orders, _, err := parse.ParseTrade(tradeBody)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrParse, err)
+		return nil, r.client.parseErr(err)
 	}
 
 	r.mu.Lock()
@@ -165,7 +167,7 @@ func (r *Runner) commit(chats []parse.Bookmark, orders []parse.TradeOrder, chatT
 		}
 		card := OrderCard{
 			ID:       order.ID,
-			Buyer:    order.Buyer,
+			User:     order.User,
 			Status:   order.Status,
 			Price:    Money{Minor: order.Price.Minor, Currency: order.Price.Currency},
 			HasPrice: order.HasPrice,
@@ -192,6 +194,11 @@ func (r *Runner) commit(chats []parse.Bookmark, orders []parse.TradeOrder, chatT
 			Text:      chat.Text,
 		}
 		events = append(events, Event{Kind: EventNewMessage, Message: &note})
+	}
+	for id, msgID := range r.chats {
+		if _, seen := nextChats[id]; !seen {
+			nextChats[id] = msgID
+		}
 	}
 	r.orders = nextOrders
 	r.chats = nextChats
@@ -222,7 +229,6 @@ func (r *Runner) pruneOutgoing() {
 	for chatID, ids := range r.outgoing {
 		msgID, ok := r.chats[chatID]
 		if !ok {
-			delete(r.outgoing, chatID)
 			continue
 		}
 		for id := range ids {

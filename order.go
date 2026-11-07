@@ -1,6 +1,7 @@
 package funpay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,7 +21,7 @@ const (
 
 // Order — заказ из POST /api/orders/get.
 // Amount — сумма заказа. Quantity — число единиц в type_data.
-// ChatNode — имя узла чата, не числовой id закладки.
+// NodeName — строка chat.node_name, не числовой id чата и не [Node.ID].
 type Order struct {
 	ID          string
 	Status      string
@@ -30,7 +31,7 @@ type Order struct {
 	BuyerName   string
 	SellerID    int64
 	SellerName  string
-	ChatNode    string
+	NodeName    string
 	NodeID      int64
 	GameID      int64
 	Description string
@@ -73,14 +74,34 @@ func (c *Client) Order(ctx context.Context, orderID string) (Order, error) {
 	if err != nil {
 		return Order{}, err
 	}
-	if status != http.StatusOK {
-		return Order{}, &StatusError{Status: status}
+	if err = c.orderProtocol(status, body); err != nil {
+		return Order{}, err
 	}
 	got, err := parse.ParseOrder(body, id)
 	if err != nil {
-		return Order{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return Order{}, c.parseErr(err)
 	}
 	return orderFrom(got), nil
+}
+
+func (c *Client) orderProtocol(status int, body []byte) error {
+	if err := jsonAPIResult(status, body, c.goldenKey); err != nil {
+		return err
+	}
+	var doc struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(body), &doc); err != nil {
+		return c.parseErr(err)
+	}
+	if doc.Status == "SUCCESS" {
+		return nil
+	}
+	msg := doc.Status
+	if msg == "" {
+		msg = "status"
+	}
+	return &APIError{Status: status, Message: redact(c.goldenKey, msg)}
 }
 
 func orderFrom(got parse.OrderData) Order {
@@ -93,7 +114,7 @@ func orderFrom(got parse.OrderData) Order {
 		BuyerName:   got.BuyerName,
 		SellerID:    got.SellerID,
 		SellerName:  got.SellerName,
-		ChatNode:    got.ChatNode,
+		NodeName:    got.NodeName,
 		NodeID:      got.NodeID,
 		GameID:      got.GameID,
 		Description: got.Description,

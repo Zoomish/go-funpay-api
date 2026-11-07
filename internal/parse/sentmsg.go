@@ -50,28 +50,26 @@ func ParseSent(body []byte, chatID int64) (Sent, error) {
 		if obj.Type != "chat_node" {
 			continue
 		}
-		id, html, ok, err := sentNode(obj.Data, chatID)
+		_, html, ok, err := sentNode(obj.Data, chatID)
 		if err != nil {
 			return Sent{}, err
 		}
 		if !ok {
 			continue
 		}
-		sent.HasNode = true
-		sent.ID = id
 		text, found := chatMsgText(html)
-		sent.HasText = found
-		sent.Text = text
-		if id <= 0 || !found {
-			return sent, fmt.Errorf("%w: message", errChat)
+		text = strings.TrimSpace(text)
+		if found && text != "" && sent.Text == "" {
+			sent.Text = text
+			sent.HasText = true
 		}
-		return sent, nil
 	}
 	if mark, ok := sentBookmark(doc.Objects, chatID); ok {
-		sent.HasNode = true
 		sent.ID = mark.MessageID
-		sent.HasText = true
-		sent.Text = mark.Text
+		if mark.HasText {
+			sent.Text = mark.Text
+			sent.HasText = true
+		}
 	}
 	return sent, nil
 }
@@ -95,7 +93,7 @@ func sentBookmark(objects []struct {
 			continue
 		}
 		for _, mark := range marks {
-			if mark.ID == chatID && mark.HasText && mark.MessageID > 0 {
+			if mark.ID == chatID && mark.MessageID > 0 {
 				return mark, true
 			}
 		}

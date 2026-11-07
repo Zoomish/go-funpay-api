@@ -11,17 +11,20 @@ import (
 	htmlparser "golang.org/x/net/html"
 )
 
-var errOrder = errors.New("order")
+var (
+	errOrder = errors.New("order")
+	errPage  = errors.New("page")
+)
 
 type TradeOrder struct {
 	ID       string
-	Buyer    string
+	User     string
 	Status   string
 	Price    Sum
 	HasPrice bool
 }
 
-func ParseTrade(body []byte) ([]TradeOrder, error) {
+func ParseTrade(body []byte) ([]TradeOrder, string, error) {
 	z := htmlparser.NewTokenizer(bytes.NewReader(body))
 	var items []TradeOrder
 	var item *TradeOrder
@@ -32,20 +35,24 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 	sawFrame := false
 	sawShell := false
 	sawUser := false
+	cont := ""
 	for {
 		tt := z.Next()
 		switch tt {
 		case htmlparser.ErrorToken:
 			if z.Err() != io.EOF {
-				return nil, fmt.Errorf("%w: html", errOrder)
+				return nil, "", fmt.Errorf("%w: html", errOrder)
+			}
+			if item != nil {
+				return nil, "", fmt.Errorf("%w: card", errOrder)
 			}
 			if !sawFrame {
 				if sawShell && sawUser && len(items) == 0 {
-					return []TradeOrder{}, nil
+					return []TradeOrder{}, cont, nil
 				}
-				return nil, fmt.Errorf("%w: list", errOrder)
+				return nil, "", fmt.Errorf("%w: list", errOrder)
 			}
-			return items, nil
+			return items, cont, nil
 		case htmlparser.TextToken:
 			if field != "" {
 				buf.Write(z.Text())
@@ -59,7 +66,7 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 					itemDepth++
 					if field != "" {
 						if tag == "div" && hasClass(attrs["class"], "media-user-name") {
-							field = "buyername"
+							field = "username"
 							fieldDepth = 1
 							buf.Reset()
 							continue
@@ -70,7 +77,7 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 					if tag == "div" {
 						switch {
 						case hasClass(attrs["class"], "tc-user"):
-							field = "buyer"
+							field = "user"
 						case hasClass(attrs["class"], "tc-status"):
 							field = "status"
 						case hasClass(attrs["class"], "tc-price"):
@@ -83,6 +90,9 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 					}
 				}
 				continue
+			}
+			if tag == "input" && attrs["name"] == "continue" && cont == "" {
+				cont = strings.TrimSpace(attrs["value"])
 			}
 			if tag == "body" {
 				if _, ok := attrs["data-app-data"]; ok {
@@ -98,7 +108,7 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 			if tag == "a" && hasClass(attrs["class"], "tc-item") {
 				id := tradeID(attrs)
 				if id == "" {
-					return nil, fmt.Errorf("%w: id", errOrder)
+					return nil, "", fmt.Errorf("%w: id", errOrder)
 				}
 				item = &TradeOrder{ID: id}
 				itemDepth = 1
@@ -112,19 +122,19 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 				if fieldDepth == 0 {
 					text := strings.TrimSpace(buf.String())
 					switch field {
-					case "buyer":
-						if item.Buyer == "" {
-							item.Buyer = text
+					case "user":
+						if item.User == "" {
+							item.User = text
 						}
-					case "buyername":
-						item.Buyer = text
+					case "username":
+						item.User = text
 					case "status":
 						item.Status = text
 					case "price":
 						if text != "" {
 							sum, err := ParseDisplay(text)
 							if err != nil {
-								return nil, err
+								return nil, "", err
 							}
 							item.Price = sum
 							item.HasPrice = true
@@ -167,24 +177,4 @@ func tradeID(attrs map[string]string) string {
 		return ""
 	}
 	return last
-}
-
-func TradeContinue(body []byte) string {
-	z := htmlparser.NewTokenizer(bytes.NewReader(body))
-	for {
-		tt := z.Next()
-		switch tt {
-		case htmlparser.ErrorToken:
-			return ""
-		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken:
-			name, hasAttr := z.TagName()
-			if string(name) != "input" {
-				continue
-			}
-			attrs := tagAttrs(z, hasAttr)
-			if attrs["name"] == "continue" {
-				return strings.TrimSpace(attrs["value"])
-			}
-		}
-	}
 }

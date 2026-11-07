@@ -47,7 +47,8 @@ func (e *RateLimitedError) Unwrap() error {
 	return ErrRateLimited
 }
 
-// APIError — JSON-объект с полем error или errors при HTTP 200.
+// APIError — отказ площадки, который клиент достал из JSON (error, errors), из текста alert-danger или из status заказа.
+// Status — код ответа, на котором отказ увидели.
 type APIError struct {
 	Status  int
 	Code    string

@@ -18,7 +18,7 @@ type OrderData struct {
 	BuyerName   string
 	SellerID    int64
 	SellerName  string
-	ChatNode    string
+	NodeName    string
 	NodeID      int64
 	GameID      int64
 	Description string
@@ -94,17 +94,25 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 	if err != nil {
 		return OrderData{}, err
 	}
+	quantity, err := quantityOf(row.TypeData.Amount)
+	if err != nil {
+		return OrderData{}, err
+	}
+	review, err := reviewOf(row.Review)
+	if err != nil {
+		return OrderData{}, err
+	}
 	out := OrderData{
 		ID:         row.UID,
 		Status:     row.Status,
 		Minor:      sum.Minor,
 		Currency:   sum.Currency,
-		Quantity:   quantityOf(row.TypeData.Amount),
+		Quantity:   quantity,
 		BuyerID:    row.Buyer.ID,
 		BuyerName:  row.Buyer.Name,
 		SellerID:   row.Seller.ID,
 		SellerName: row.Seller.Name,
-		ChatNode:   row.Chat.Node,
+		NodeName:   row.Chat.Node,
 		NodeID:     row.Section.LocalID,
 		GameID:     row.Game.ID,
 		Player:     row.TypeData.Player,
@@ -120,28 +128,37 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 			out.Secrets = append(out.Secrets, secret.Value)
 		}
 	}
-	out.Review = reviewOf(row.Review)
+	out.Review = review
 	return out, nil
 }
 
-func quantityOf(raw json.RawMessage) int64 {
+func quantityOf(raw json.RawMessage) (int64, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
-		return 0
+		return 0, nil
 	}
 	var text string
 	if raw[0] == '"' {
-		if json.Unmarshal(raw, &text) != nil {
-			return 0
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return 0, fmt.Errorf("%w: quantity", errOrder)
 		}
 	} else {
 		text = string(raw)
 	}
-	n, err := strconv.ParseInt(strings.TrimSpace(strings.Split(text, ".")[0]), 10, 64)
-	if err != nil || n < 0 {
-		return 0
+	text = strings.TrimSpace(text)
+	whole := text
+	if i := strings.IndexByte(text, '.'); i >= 0 {
+		frac := text[i+1:]
+		if frac == "" || strings.Trim(frac, "0") != "" {
+			return 0, fmt.Errorf("%w: quantity", errOrder)
+		}
+		whole = text[:i]
 	}
-	return n
+	n, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("%w: quantity", errOrder)
+	}
+	return n, nil
 }
 
 func localized(raw json.RawMessage) string {
@@ -166,10 +183,10 @@ func localized(raw json.RawMessage) string {
 	return loc.EN
 }
 
-func reviewOf(raw json.RawMessage) *OrderReview {
+func reviewOf(raw json.RawMessage) (*OrderReview, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
-		return nil
+		return nil, nil
 	}
 	var row struct {
 		Text   json.RawMessage `json:"text"`
@@ -178,15 +195,18 @@ func reviewOf(raw json.RawMessage) *OrderReview {
 		Hidden bool            `json:"hidden"`
 	}
 	if json.Unmarshal(raw, &row) != nil {
-		return nil
+		return nil, fmt.Errorf("%w: review", errOrder)
 	}
 	text := jsonString(row.Text)
 	reply := jsonString(row.Reply)
-	rating := jsonNumber(row.Rating)
-	if text == "" && reply == "" && rating == 0 {
-		return nil
+	rating, err := jsonNumber(row.Rating)
+	if err != nil {
+		return nil, err
 	}
-	return &OrderReview{Rating: rating, Text: text, Reply: reply, Hidden: row.Hidden}
+	if text == "" && reply == "" && rating == 0 {
+		return nil, nil
+	}
+	return &OrderReview{Rating: rating, Text: text, Reply: reply, Hidden: row.Hidden}, nil
 }
 
 func jsonString(raw json.RawMessage) string {
@@ -201,22 +221,22 @@ func jsonString(raw json.RawMessage) string {
 	return strings.TrimSpace(text)
 }
 
-func jsonNumber(raw json.RawMessage) int {
+func jsonNumber(raw json.RawMessage) (int, error) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
-		return 0
+		return 0, nil
 	}
 	var n int
 	if json.Unmarshal(raw, &n) == nil {
-		return n
+		return n, nil
 	}
 	var text string
 	if json.Unmarshal(raw, &text) != nil {
-		return 0
+		return 0, fmt.Errorf("%w: rating", errOrder)
 	}
 	v, err := strconv.Atoi(strings.TrimSpace(text))
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("%w: rating", errOrder)
 	}
-	return v
+	return v, nil
 }

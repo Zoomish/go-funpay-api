@@ -8,16 +8,24 @@ import (
 	"strconv"
 	"strings"
 
-	htmlparser "golang.org/x/net/html"
+	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
 
 // Buy создаёт заказ на лот. Запрос не повторяется.
-// Это оплата: метод не списывает деньги сам по себе повторно и не прячет вызов внутри опроса.
+// JSON без error — успех, JSON с error — [APIError].
+// Не-JSON без непустого div.alert-danger — [ErrParse]: снятого маркера успеха нет.
+// Непустой alert-danger — [APIError] с текстом баннера.
+// offer id, amount и method проверяются до сети.
 func (c *Client) Buy(ctx context.Context, offerID, amount int64, method, player string) error {
 	method = strings.TrimSpace(method)
 	player = strings.TrimSpace(player)
-	if offerID <= 0 || amount <= 0 || method == "" {
-		return fmt.Errorf("%w: buy", ErrArgument)
+	switch {
+	case offerID <= 0:
+		return fmt.Errorf("%w: offer id", ErrArgument)
+	case amount <= 0:
+		return fmt.Errorf("%w: amount", ErrArgument)
+	case method == "":
+		return fmt.Errorf("%w: method", ErrArgument)
 	}
 	csrf, err := c.csrfToken()
 	if err != nil {
@@ -31,7 +39,7 @@ func (c *Client) Buy(ctx context.Context, offerID, amount int64, method, player 
 	if player != "" {
 		form.Set("player", player)
 	}
-	status, body, err := c.postForm(ctx, "/orders/new", form, false)
+	status, body, err := c.postForm(ctx, "/orders/new", form)
 	if err != nil {
 		return err
 	}
@@ -39,54 +47,12 @@ func (c *Client) Buy(ctx context.Context, offerID, amount int64, method, player 
 	if len(trim) > 0 && trim[0] == '{' {
 		return jsonAPIResult(status, body, c.goldenKey)
 	}
-	if text := dangerText(body); text != "" {
+	text, err := parse.DangerText(body)
+	if err != nil {
+		return c.parseErr(err)
+	}
+	if text != "" {
 		return &APIError{Status: status, Message: redact(c.goldenKey, text)}
 	}
-	return nil
-}
-
-func dangerText(body []byte) string {
-	z := htmlparser.NewTokenizer(bytes.NewReader(body))
-	var buf strings.Builder
-	depth := 0
-	for {
-		switch z.Next() {
-		case htmlparser.ErrorToken:
-			return strings.TrimSpace(buf.String())
-		case htmlparser.TextToken:
-			if depth > 0 {
-				buf.Write(z.Text())
-			}
-		case htmlparser.StartTagToken:
-			name, has := z.TagName()
-			class := ""
-			if has {
-				for {
-					k, v, more := z.TagAttr()
-					if string(k) == "class" {
-						class = string(v)
-					}
-					if !more {
-						break
-					}
-				}
-			}
-			if depth > 0 {
-				depth++
-				continue
-			}
-			if string(name) == "div" && strings.Contains(class, "alert-danger") {
-				depth = 1
-				buf.Reset()
-			}
-		case htmlparser.EndTagToken:
-			if depth == 0 {
-				continue
-			}
-			depth--
-			if depth == 0 {
-				return strings.TrimSpace(buf.String())
-			}
-		}
-	}
+	return fmt.Errorf("%w: buy", ErrParse)
 }

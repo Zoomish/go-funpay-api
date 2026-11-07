@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -24,7 +25,7 @@ func TestOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != "/api/orders/get" || got.ID != "VTWMEWKK" || got.Status != OrderRefunded || got.Amount.Minor != 1000000 || got.BuyerName != "buyer" || got.ChatNode != "users-5-9" || got.Description != "dragon" || got.Review != nil || got.Quantity != 1 {
+	if path != "/api/orders/get" || got.ID != "VTWMEWKK" || got.Status != OrderRefunded || got.Amount.Minor != 1000000 || got.BuyerName != "buyer" || got.NodeName != "users-5-9" || got.Description != "dragon" || got.Review != nil || got.Quantity != 1 {
 		t.Fatalf("path %s %#v", path, got)
 	}
 }
@@ -121,6 +122,57 @@ func TestDeleteOffer(t *testing.T) {
 	}
 }
 
+func TestReviewAndImageStatus(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		body string
+		api  bool
+	}{
+		{name: "json", body: `{"error":"нет"}`, api: true},
+		{name: "html", body: `<html>`, api: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			t.Cleanup(srv.Close)
+			c := testClient(t, srv, Options{})
+			c.setSession("csrf", 7)
+			err := c.Review(context.Background(), "AB", "text", 5)
+			if tt.api {
+				var api *APIError
+				if !errors.As(err, &api) || api.Message != "нет" {
+					t.Fatalf("review %v", err)
+				}
+			} else {
+				var status *StatusError
+				if !errors.As(err, &status) {
+					t.Fatalf("review %v", err)
+				}
+			}
+			if _, err = c.SendImage(context.Background(), 10, []byte("png"), nil); tt.api {
+				var api *APIError
+				if !errors.As(err, &api) || api.Message != "нет" {
+					t.Fatalf("image %v", err)
+				}
+			} else {
+				var status *StatusError
+				if !errors.As(err, &status) {
+					t.Fatalf("image %v", err)
+				}
+			}
+			if hits.Load() != 2 {
+				t.Fatalf("hits %d", hits.Load())
+			}
+		})
+	}
+}
+
 func TestBuyAndWithdrawArgument(t *testing.T) {
 	t.Parallel()
 	c, err := New(Options{GoldenKey: "k", UserAgent: "ua"})
@@ -130,8 +182,11 @@ func TestBuyAndWithdrawArgument(t *testing.T) {
 	if err = c.Buy(context.Background(), 0, 1, "card", ""); !errors.Is(err, ErrArgument) {
 		t.Fatalf("buy %v", err)
 	}
-	if err = c.Withdraw(context.Background(), Money{Minor: 100, Currency: "RUB"}, "nope", "addr"); !errors.Is(err, ErrArgument) {
+	if err = c.Withdraw(context.Background(), Money{Minor: 100, Currency: "RUB"}, "nope", "addr"); err == nil || !strings.Contains(err.Error(), "wallet") {
 		t.Fatalf("wallet %v", err)
+	}
+	if err = c.Withdraw(context.Background(), Money{Minor: 100, Currency: "RUB"}, WalletFPS, "  "); err == nil || !strings.Contains(err.Error(), "address") {
+		t.Fatalf("address %v", err)
 	}
 }
 
@@ -170,7 +225,7 @@ func TestCabinetWrites(t *testing.T) {
 	if err = c.Buy(context.Background(), 15, 1, "card", "nick"); err != nil || path != "/orders/new" || !strings.Contains(body, "offer_id=15") {
 		t.Fatalf("buy %v %s %s", err, path, body)
 	}
-	if err = c.Withdraw(context.Background(), Money{Minor: 150, Currency: "RUB"}, WalletCardRUB, "4111"); err != nil || path != "/withdraw/withdraw" || !strings.Contains(body, "amount_int=1.50") {
+	if err = c.Withdraw(context.Background(), Money{Minor: 150, Currency: "RUB"}, WalletFPS, "4111"); err != nil || path != "/withdraw/withdraw" || !strings.Contains(body, "amount_int=1.50") || !strings.Contains(body, "ext_currency_id="+WalletFPS) {
 		t.Fatalf("withdraw %v %s %s", err, path, body)
 	}
 	if err = c.Review(context.Background(), "#AB", "thanks", 5); err != nil || path != "/orders/review" || !strings.Contains(body, "orderId=AB") {
@@ -182,6 +237,82 @@ func TestCabinetWrites(t *testing.T) {
 	}
 	if err = c.Touch(context.Background()); err != nil || path != "/" {
 		t.Fatalf("touch %v %s", err, path)
+	}
+}
+
+func TestBuyResult(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		body    string
+		wantErr error
+		api     string
+	}{
+		{name: "empty", body: "", wantErr: ErrParse},
+		{name: "html", body: "<html></html>", wantErr: ErrParse},
+		{name: "danger", body: `<div class="alert alert-danger">нет денег</div>`, api: "нет денег"},
+		{name: "break", body: `<div class="alert alert-danger">нет<br>денег</div>`, api: "нетденег"},
+		{name: "json", body: `{"error":"занято"}`, api: "занято"},
+		{name: "ok", body: `{"error":false}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			t.Cleanup(srv.Close)
+			c := testClient(t, srv, Options{})
+			c.setSession("csrf", 1)
+			err := c.Buy(context.Background(), 1, 1, "card", "")
+			if tt.api != "" {
+				var api *APIError
+				if !errors.As(err, &api) || api.Message != tt.api {
+					t.Fatalf("%v", err)
+				}
+				return
+			}
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("%v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestPurchaseUser(t *testing.T) {
+	t.Parallel()
+	const page = `<div class="dyn-table"><a class="tc-item" href="/orders/AB/"><div class="tc-user"><div class="media-user-name">Seller</div><div class="media-user-status">онлайн</div></div><div class="tc-status">Оплачен</div><div class="tc-price">10 ₽</div></a></div>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	list, err := c.Purchases(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Orders) != 1 || list.Orders[0].User != "Seller" || list.Orders[0].Status != "Оплачен" {
+		t.Fatalf("%#v", list.Orders)
+	}
+}
+
+func TestOrderProtocol(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"status":"FAIL"}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	_, err := c.Order(context.Background(), "AB")
+	var api *APIError
+	if !errors.As(err, &api) || api.Message != "FAIL" {
+		t.Fatalf("%v", err)
 	}
 }
 

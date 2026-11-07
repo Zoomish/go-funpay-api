@@ -94,7 +94,7 @@ func ParseBookmarks(fragment []byte) ([]Bookmark, error) {
 					switch field {
 					case "text":
 						item.Text = strings.TrimSpace(text)
-						item.HasText = true
+						item.HasText = strings.TrimSpace(text) != ""
 					case "author":
 						item.Author = strings.TrimSpace(text)
 					}

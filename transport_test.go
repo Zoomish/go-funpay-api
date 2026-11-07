@@ -104,55 +104,40 @@ func TestDoLoginRedirect(t *testing.T) {
 	}
 }
 
-func TestDoJSON(t *testing.T) {
+func TestJSONAPIResult(t *testing.T) {
 	t.Parallel()
 	const key = "SECRET"
 	tests := []struct {
 		name    string
 		body    string
 		status  int
-		json    bool
 		wantErr error
 		message string
 		code    string
 	}{
-		{name: "error string", body: `{"error":"nope"}`, status: http.StatusOK, json: true, message: "nope"},
-		{name: "errors string", body: `{"errors":"bad"}`, status: http.StatusOK, json: true, message: "bad"},
-		{name: "errors array", body: `{"errors":["x","y"]}`, status: http.StatusOK, json: true, message: "x; y"},
-		{name: "error object", body: `{"error":{"code":"E","message":"m"}}`, status: http.StatusOK, json: true, message: "m", code: "E"},
-		{name: "field errors", body: `{"errors":{"price":"bad"}}`, status: http.StatusOK, json: true, message: "price=bad"},
-		{name: "empty errors", body: `{"errors":[]}`, status: http.StatusOK, json: true},
-		{name: "success status", body: `{"status":"SUCCESS"}`, status: http.StatusOK, json: true},
-		{name: "array", body: `[1,2]`, status: http.StatusOK, json: true},
-		{name: "broken", body: `{`, status: http.StatusOK, json: true, wantErr: ErrParse},
-		{name: "raw error ignored", body: `{"error":"nope"}`, status: http.StatusOK, json: false},
-		{name: "secret", body: `{"error":"leak SECRET"}`, status: http.StatusOK, json: true, message: "leak redacted"},
-		{name: "status", body: `oops`, status: http.StatusInternalServerError, wantErr: errStatus(http.StatusInternalServerError)},
+		{name: "error string", body: `{"error":"nope"}`, status: http.StatusOK, message: "nope"},
+		{name: "errors string", body: `{"errors":"bad"}`, status: http.StatusOK, message: "bad"},
+		{name: "errors array", body: `{"errors":["x","y"]}`, status: http.StatusOK, message: "x; y"},
+		{name: "error object", body: `{"error":{"code":"E","message":"m"}}`, status: http.StatusOK, message: "m", code: "E"},
+		{name: "field errors", body: `{"errors":{"price":"bad"}}`, status: http.StatusOK, message: "price=bad"},
+		{name: "empty errors", body: `{"errors":[]}`, status: http.StatusOK},
+		{name: "success status", body: `{"status":"SUCCESS"}`, status: http.StatusOK},
+		{name: "array", body: `[1,2]`, status: http.StatusOK, wantErr: ErrParse},
+		{name: "broken", body: `{`, status: http.StatusOK, wantErr: ErrParse},
+		{name: "secret", body: `{"error":"leak SECRET"}`, status: http.StatusOK, message: "leak redacted"},
+		{name: "true", body: `{"error":true,"msg":"wait"}`, status: http.StatusOK, message: "wait"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tt.status)
-				_, _ = io.WriteString(w, tt.body)
-			}))
-			t.Cleanup(srv.Close)
-			c := testClient(t, srv, Options{GoldenKey: key, UserAgent: "ua"})
-			_, _, _, _, err := c.do(context.Background(), request{
-				method:     http.MethodGet,
-				path:       "/",
-				expectJSON: tt.json,
-			})
+			err := jsonAPIResult(tt.status, []byte(tt.body), key)
 			if tt.message != "" || tt.code != "" {
 				var api *APIError
-				if !errors.As(err, &api) {
-					t.Fatalf("got %v", err)
-				}
-				if api.Message != tt.message || api.Code != tt.code || api.Status != http.StatusOK {
-					t.Fatalf("api %#v", api)
+				if !errors.As(err, &api) || api.Message != tt.message || api.Code != tt.code {
+					t.Fatalf("%#v %v", api, err)
 				}
 				if strings.Contains(err.Error(), key) {
-					t.Fatalf("error leaks golden key: %v", err)
+					t.Fatalf("leak %v", err)
 				}
 				return
 			}
@@ -166,6 +151,19 @@ func TestDoJSON(t *testing.T) {
 				t.Fatalf("got %v", err)
 			}
 		})
+	}
+}
+
+func TestDoIgnoresJSONError(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"error":"nope"}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	_, _, body, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/"})
+	if err != nil || string(body) != `{"error":"nope"}` {
+		t.Fatalf("%v %s", err, body)
 	}
 }
 

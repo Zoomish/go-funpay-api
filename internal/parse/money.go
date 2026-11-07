@@ -28,6 +28,73 @@ func ParseDisplay(raw string) (Sum, error) {
 	return Sum{Minor: minor, Currency: currency}, nil
 }
 
+func ParseMajor(raw, currency string) (Sum, error) {
+	if currency == "" {
+		return Sum{}, fmt.Errorf("%w: currency", errMoney)
+	}
+	minor, err := majorMinor(strings.TrimSpace(raw))
+	if err != nil {
+		return Sum{}, err
+	}
+	return Sum{Minor: minor, Currency: currency}, nil
+}
+
+func majorMinor(s string) (int64, error) {
+	if s == "" || strings.Contains(s, ",") || strings.HasPrefix(s, "-") || strings.HasPrefix(s, "+") {
+		return 0, fmt.Errorf("%w: digits", errMoney)
+	}
+	whole := s
+	frac := ""
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		if strings.IndexByte(s[i+1:], '.') >= 0 {
+			return 0, fmt.Errorf("%w: separator", errMoney)
+		}
+		whole = s[:i]
+		frac = s[i+1:]
+		if frac == "" || !digits(frac) {
+			return 0, fmt.Errorf("%w: fraction", errMoney)
+		}
+	}
+	if whole == "" {
+		whole = "0"
+	}
+	if !digits(whole) || whole == "" {
+		return 0, fmt.Errorf("%w: digits", errMoney)
+	}
+	roundUp := false
+	if len(frac) > 2 {
+		if frac[2] >= '5' {
+			roundUp = true
+		}
+		frac = frac[:2]
+	}
+	for len(frac) < 2 {
+		frac += "0"
+	}
+	w, err := strconv.ParseInt(whole, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%w: size", errMoney)
+	}
+	f, err := strconv.ParseInt(frac, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%w: size", errMoney)
+	}
+	if roundUp {
+		f++
+		if f == 100 {
+			f = 0
+			if w == math.MaxInt64 {
+				return 0, fmt.Errorf("%w: size", errMoney)
+			}
+			w++
+		}
+	}
+	if w > (math.MaxInt64-f)/100 {
+		return 0, fmt.Errorf("%w: size", errMoney)
+	}
+	return w*100 + f, nil
+}
+
 func ParseDecimal(raw, currency string) (Sum, error) {
 	if currency == "" {
 		return Sum{}, fmt.Errorf("%w: currency", errMoney)

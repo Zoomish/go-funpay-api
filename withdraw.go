@@ -9,7 +9,7 @@ import (
 
 const (
 	WalletQIWI     = "qiwi"
-	WalletYouMoney = "fps"
+	WalletFPS      = "fps"
 	WalletBinance  = "binance"
 	WalletUSDTTRC  = "usdt_trc"
 	WalletCardRUB  = "card_rub"
@@ -23,14 +23,20 @@ const (
 func (c *Client) Withdraw(ctx context.Context, amount Money, wallet, address string) error {
 	address = strings.TrimSpace(address)
 	wallet = strings.TrimSpace(wallet)
-	if amount.Minor <= 0 || address == "" || !knownWallet(wallet) {
-		return fmt.Errorf("%w: withdraw", ErrArgument)
+	if amount.Minor <= 0 {
+		return fmt.Errorf("%w: amount", ErrArgument)
+	}
+	if address == "" {
+		return fmt.Errorf("%w: address", ErrArgument)
+	}
+	if !knownWallet(wallet) {
+		return fmt.Errorf("%w: wallet", ErrArgument)
 	}
 	code := strings.ToLower(strings.TrimSpace(amount.Currency))
 	switch code {
 	case "rub", "usd", "eur":
 	default:
-		return fmt.Errorf("%w: withdraw", ErrArgument)
+		return fmt.Errorf("%w: currency", ErrArgument)
 	}
 	csrf, err := c.csrfToken()
 	if err != nil {
@@ -42,7 +48,7 @@ func (c *Client) Withdraw(ctx context.Context, amount Money, wallet, address str
 	form.Set("ext_currency_id", wallet)
 	form.Set("wallet", address)
 	form.Set("amount_int", major(amount.Minor))
-	status, body, err := c.postForm(ctx, "/withdraw/withdraw", form, false)
+	status, body, err := c.postForm(ctx, "/withdraw/withdraw", form)
 	if err != nil {
 		return err
 	}
@@ -51,7 +57,7 @@ func (c *Client) Withdraw(ctx context.Context, amount Money, wallet, address str
 
 func knownWallet(wallet string) bool {
 	switch wallet {
-	case WalletQIWI, WalletYouMoney, WalletBinance, WalletUSDTTRC, WalletCardRUB, WalletCardUSD, WalletCardEUR, WalletWebMoney:
+	case WalletQIWI, WalletFPS, WalletBinance, WalletUSDTTRC, WalletCardRUB, WalletCardUSD, WalletCardEUR, WalletWebMoney:
 		return true
 	default:
 		return false

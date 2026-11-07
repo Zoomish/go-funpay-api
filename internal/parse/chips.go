@@ -24,6 +24,9 @@ func ParseChipFields(body []byte) (map[string]string, error) {
 			if z.Err() != io.EOF {
 				return nil, fmt.Errorf("%w: html", errOffer)
 			}
+			if len(fields) == 0 {
+				return nil, fmt.Errorf("%w: fields", errOffer)
+			}
 			return fields, nil
 		case htmlparser.TextToken:
 			if area != "" {

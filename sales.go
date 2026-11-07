@@ -2,7 +2,6 @@ package funpay
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 
@@ -54,11 +53,11 @@ func (c *Client) orderList(ctx context.Context, path, cursor string) (OrderList,
 	if err != nil {
 		return OrderList{}, err
 	}
-	orders, err := parse.ParseTrade(body)
+	orders, next, err := parse.ParseTrade(body)
 	if err != nil {
-		return OrderList{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return OrderList{}, c.parseErr(err)
 	}
-	return OrderList{Orders: cardsFrom(orders), Next: parse.TradeContinue(body)}, nil
+	return OrderList{Orders: cardsFrom(orders), Next: next}, nil
 }
 
 func cardsFrom(orders []parse.TradeOrder) []OrderCard {
@@ -66,7 +65,7 @@ func cardsFrom(orders []parse.TradeOrder) []OrderCard {
 	for _, order := range orders {
 		out = append(out, OrderCard{
 			ID:       order.ID,
-			Buyer:    order.Buyer,
+			User:     order.User,
 			Status:   order.Status,
 			Price:    Money{Minor: order.Price.Minor, Currency: order.Price.Currency},
 			HasPrice: order.HasPrice,

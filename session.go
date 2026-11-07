@@ -2,7 +2,6 @@ package funpay
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/Zoomish/go-funpay-api/internal/parse"
@@ -23,7 +22,7 @@ func (c *Client) Refresh(ctx context.Context) error {
 	}
 	data, err := parse.ParseAppData(body)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrParse, err)
+		return c.parseErr(err)
 	}
 	c.setSession(data.CSRF, data.UserID)
 	return nil

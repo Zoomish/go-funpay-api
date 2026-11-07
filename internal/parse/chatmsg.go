@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -23,7 +24,7 @@ func ParseChatPage(body []byte) ([]ChatLine, error) {
 	if !bytes.Contains(body, []byte("chat-message-list")) && !bytes.Contains(body, []byte("chat-msg-item")) {
 		return nil, fmt.Errorf("%w: list", errChat)
 	}
-	return chatItems(body), nil
+	return chatItems(body)
 }
 
 func ParseChatHistory(body []byte) ([]ChatLine, bool, error) {
@@ -46,10 +47,18 @@ func ParseChatHistory(body []byte) ([]ChatLine, bool, error) {
 	for _, msg := range doc.Chat.Messages {
 		buf.WriteString(msg.HTML)
 	}
-	return chatItems(buf.Bytes()), doc.Chat.HasHistory, nil
+	raw := bytes.TrimSpace(buf.Bytes())
+	if len(raw) > 0 && !bytes.Contains(raw, []byte("chat-msg-item")) && !bytes.Contains(raw, []byte("chat-message-list")) {
+		return nil, false, fmt.Errorf("%w: list", errChat)
+	}
+	lines, err := chatItems(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	return lines, doc.Chat.HasHistory, nil
 }
 
-func chatItems(body []byte) []ChatLine {
+func chatItems(body []byte) ([]ChatLine, error) {
 	z := htmlparser.NewTokenizer(bytes.NewReader(body))
 	var items []ChatLine
 	var cur *ChatLine
@@ -71,10 +80,13 @@ func chatItems(body []byte) []ChatLine {
 		tt := z.Next()
 		switch tt {
 		case htmlparser.ErrorToken:
+			if z.Err() != io.EOF {
+				return nil, fmt.Errorf("%w: html", errChat)
+			}
 			if cur != nil {
 				items = append(items, *cur)
 			}
-			return items
+			return items, nil
 		case htmlparser.TextToken:
 			if field != "" {
 				buf.Write(z.Text())

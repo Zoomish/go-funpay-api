@@ -2,6 +2,7 @@ package funpay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -17,9 +18,6 @@ func (c *Client) NewOffer(ctx context.Context, nodeID int64) (Offer, error) {
 	if nodeID <= 0 {
 		return Offer{}, fmt.Errorf("%w: node id", ErrArgument)
 	}
-	if _, err := c.csrfToken(); err != nil {
-		return Offer{}, err
-	}
 	query := url.Values{}
 	query.Set("node", strconv.FormatInt(nodeID, 10))
 	_, _, body, _, err := c.do(ctx, request{
@@ -31,7 +29,7 @@ func (c *Client) NewOffer(ctx context.Context, nodeID int64) (Offer, error) {
 	if err != nil {
 		return Offer{}, err
 	}
-	return offerFromForm(0, body)
+	return c.readOffer(0, body)
 }
 
 // DeleteOffer помечает лот удалённым тем же POST, что и сохранение.
@@ -50,17 +48,25 @@ func (c *Client) DeleteOffer(ctx context.Context, offer Offer) error {
 	}
 	form.Set("deleted", "1")
 	form.Set("csrf_token", csrf)
-	status, body, err := c.postForm(ctx, "/lots/offerSave", form, false)
+	status, body, err := c.postForm(ctx, "/lots/offerSave", form)
 	if err != nil {
 		return err
 	}
 	return jsonAPIResult(status, body, c.goldenKey)
 }
 
+func (c *Client) readOffer(fallback int64, body []byte) (Offer, error) {
+	offer, err := offerFromForm(fallback, body)
+	if err != nil && !errors.Is(err, ErrParse) {
+		return Offer{}, c.parseErr(err)
+	}
+	return offer, err
+}
+
 func offerFromForm(fallback int64, body []byte) (Offer, error) {
 	form, err := parse.ParseOfferForm(body)
 	if err != nil {
-		return Offer{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return Offer{}, err
 	}
 	rawPrice := strings.TrimSpace(form.Fields["price"])
 	var minor int64
@@ -71,16 +77,22 @@ func offerFromForm(fallback int64, body []byte) (Offer, error) {
 	} else {
 		price, err := parse.ParseDecimal(rawPrice, form.Currency)
 		if err != nil {
-			return Offer{}, fmt.Errorf("%w: %v", ErrParse, err)
+			return Offer{}, err
 		}
 		minor = price.Minor
 	}
-	amount, err := strconv.ParseInt(strings.TrimSpace(form.Fields["amount"]), 10, 64)
-	if err != nil {
+	rawAmount := strings.TrimSpace(form.Fields["amount"])
+	var amount int64
+	if rawAmount == "" {
 		if fallback > 0 {
 			return Offer{}, fmt.Errorf("%w: amount", ErrParse)
 		}
-		amount = 0
+	} else {
+		n, err := strconv.ParseInt(rawAmount, 10, 64)
+		if err != nil {
+			return Offer{}, fmt.Errorf("%w: amount", ErrParse)
+		}
+		amount = n
 	}
 	id := fallback
 	if raw := strings.TrimSpace(form.Fields["offer_id"]); raw != "" {
@@ -88,12 +100,31 @@ func offerFromForm(fallback int64, body []byte) (Offer, error) {
 			id = n
 		}
 	}
+	rows, err := parse.ParseBuyerPrices(body)
+	if err != nil {
+		return Offer{}, err
+	}
 	return Offer{
-		ID:     id,
-		Price:  Money{Minor: minor, Currency: form.Currency},
-		Amount: amount,
-		Active: form.Fields["active"] == "on",
-		Title:  offerTitle(form.Fields),
-		Fields: form.Fields,
+		ID:          id,
+		Price:       Money{Minor: minor, Currency: form.Currency},
+		Amount:      amount,
+		Active:      form.Fields["active"] == "on",
+		Title:       offerTitle(form.Fields),
+		BuyerPrices: buyerPrices(rows),
+		Fields:      form.Fields,
 	}, nil
+}
+
+func buyerPrices(rows []parse.BuyerPrice) []BuyerPrice {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]BuyerPrice, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, BuyerPrice{
+			Method: row.Method,
+			Amount: Money{Minor: row.Amount.Minor, Currency: row.Amount.Currency},
+		})
+	}
+	return out
 }

@@ -1,1 +1,1 @@
-{"response":{},"objects":[{"type":"chat_node","data":{"node":{"id":10},"messages":[{"id":55,"html":"<div class=\"chat-msg-text\">hello there</div>"}]}}]}
+{"response":{},"objects":[{"type":"chat_node","data":{"node":{"id":10},"messages":[{"id":99,"html":"<div class=\"chat-msg-text\">hello there</div>"}]}},{"type":"chat_bookmarks","data":{"html":"<div class=\"contact-list\"><a class=\"contact-item\" data-id=\"10\" data-node-msg=\"55\"><div class=\"contact-item-message\">hello there</div></a></div>"}}]}

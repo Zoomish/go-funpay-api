@@ -34,6 +34,7 @@ type Balance struct {
 
 // Profile читает ник и бейдж баланса с главной.
 // Если data-app-data разобран, csrf и userId записываются даже когда ник или бейдж сломаны.
+// Сломанный бейдж пару не замораживает: [Client.Refresh] при том же разборе её заменяет.
 // Locale в результате взята со страницы и не меняет локаль клиента.
 func (c *Client) Profile(ctx context.Context) (Profile, error) {
 	_, _, body, _, err := c.do(ctx, request{
@@ -49,7 +50,7 @@ func (c *Client) Profile(ctx context.Context) (Profile, error) {
 		c.setSession(home.App.CSRF, home.App.UserID)
 	}
 	if err != nil {
-		return Profile{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return Profile{}, c.parseErr(err)
 	}
 	return Profile{
 		UserID:   home.App.UserID,
@@ -78,7 +79,7 @@ func (c *Client) Balance(ctx context.Context, offerID int64) (Balance, error) {
 	}
 	got, err := parse.ParseOfferBalance(body)
 	if err != nil {
-		return Balance{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return Balance{}, c.parseErr(err)
 	}
 	return Balance{
 		RUB: currencyBalance(got.RUB),

@@ -15,14 +15,22 @@ import (
 )
 
 // Offer — поля лота. Для сохранения источник правды это Fields.
-// Price, Amount, Active и Title заполняются при чтении и сами в POST не подставляются.
+// Price, Amount, Active, Title и BuyerPrices заполняются при чтении и сами в POST не подставляются.
 type Offer struct {
-	ID     int64
-	Price  Money
-	Amount int64
-	Active bool
-	Title  string
-	Fields map[string]string
+	ID          int64
+	Price       Money
+	Amount      int64
+	Active      bool
+	Title       string
+	BuyerPrices []BuyerPrice
+	Fields      map[string]string
+}
+
+// BuyerPrice — сумма для покупателя по одному способу оплаты на форме лота.
+// Это не цена продавца в Price и не цена с витрины в PublicOffer.
+type BuyerPrice struct {
+	Method string
+	Amount Money
 }
 
 // RaiseResult — пауза до следующего поднятия после успешного запроса.
@@ -35,9 +43,6 @@ func (c *Client) Offer(ctx context.Context, offerID int64) (Offer, error) {
 	if offerID <= 0 {
 		return Offer{}, fmt.Errorf("%w: offer id", ErrArgument)
 	}
-	if _, err := c.csrfToken(); err != nil {
-		return Offer{}, err
-	}
 	query := url.Values{}
 	query.Set("offer", strconv.FormatInt(offerID, 10))
 	_, _, body, _, err := c.do(ctx, request{
@@ -49,7 +54,7 @@ func (c *Client) Offer(ctx context.Context, offerID int64) (Offer, error) {
 	if err != nil {
 		return Offer{}, err
 	}
-	return offerFromForm(offerID, body)
+	return c.readOffer(offerID, body)
 }
 
 func offerTitle(fields map[string]string) string {
@@ -62,7 +67,7 @@ func offerTitle(fields map[string]string) string {
 }
 
 // SaveOffer отправляет только Fields и подставляет csrf_token из сессии.
-// Price, Amount, Active и Title в запрос не попадают.
+// Price, Amount, Active, Title и BuyerPrices в запрос не попадают.
 // Успех только у JSON без error и errors.
 func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 	csrf, err := c.csrfToken()
@@ -74,7 +79,7 @@ func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 		form.Set(key, value)
 	}
 	form.Set("csrf_token", csrf)
-	status, body, err := c.postForm(ctx, "/lots/offerSave", form, false)
+	status, body, err := c.postForm(ctx, "/lots/offerSave", form)
 	if err != nil {
 		return err
 	}
@@ -97,27 +102,27 @@ func (c *Client) Raise(ctx context.Context, gameID int64, nodeIDs []int64) (Rais
 	for _, id := range nodeIDs {
 		form.Add("node_ids[]", strconv.FormatInt(id, 10))
 	}
-	_, body, err := c.postForm(ctx, "/lots/raise", form, false)
+	_, body, err := c.postForm(ctx, "/lots/raise", form)
 	if err != nil {
 		return RaiseResult{}, err
 	}
 	parsed, err := parse.ParseRaise(body)
 	if err != nil {
-		return RaiseResult{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return RaiseResult{}, c.parseErr(err)
 	}
 	if parsed.URL != "" {
 		return RaiseResult{}, ErrRaiseIncomplete
 	}
-	if parsed.HasError {
-		if raiseCooldown(parsed.ErrorText) {
+	if api := c.apiError(http.StatusOK, body); api != nil {
+		if raiseCooldown(api.Message) {
 			return RaiseResult{}, &RaiseCooldownError{Wait: raiseWait(parsed.Wait)}
 		}
-		return RaiseResult{}, &APIError{Status: http.StatusOK, Message: redact(c.goldenKey, parsed.ErrorText)}
+		return RaiseResult{}, api
 	}
 	return RaiseResult{NextWait: raiseWait(parsed.Wait)}, nil
 }
 
-func (c *Client) postForm(ctx context.Context, path string, form url.Values, expectJSON bool) (int, []byte, error) {
+func (c *Client) postForm(ctx context.Context, path string, form url.Values) (int, []byte, error) {
 	header := make(http.Header)
 	header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
 	header.Set("X-Requested-With", "XMLHttpRequest")
@@ -127,7 +132,6 @@ func (c *Client) postForm(ctx context.Context, path string, form url.Values, exp
 		header:     header,
 		body:       []byte(form.Encode()),
 		idempotent: false,
-		expectJSON: expectJSON,
 	})
 	return status, body, err
 }

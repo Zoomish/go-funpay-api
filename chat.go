@@ -11,7 +11,7 @@ import (
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
 
-// SentMessage — отправленное текстовое сообщение.
+// SentMessage — отправленное сообщение, текст или картинка.
 type SentMessage struct {
 	ID     int64
 	ChatID int64
@@ -19,27 +19,34 @@ type SentMessage struct {
 }
 
 // SendMessage отправляет текст в чат. Запрос не повторяется.
-// runner, если не nil и в ответе есть id сообщения, вызывает RememberOutgoing и не подставляет tag текущего Poll.
-// Id сообщения берётся из data-node-msg закладки в том же ответе. Узла chat_node там нет.
-// Если нет и закладки, а текст принят, [SentMessage.ID] равен 0 и следующий Poll может показать его как входящее.
-// ErrParse значит, что приёма нет и текст в ответе не найден.
-// До отправки пустой текст и неположительный chatID — [ErrArgument], пустая сессия — [ErrSession].
+// Id — data-node-msg закладки этого чата в принятом ответе. Текст закладки для id не нужен.
+// Принятый ответ без такого id оставляет [SentMessage.ID] равным 0.
+// Нет принятого response — [ErrParse].
+// runner, если не nil и id ненулевой, вызывает RememberOutgoing.
+// chatID <= 0 — [ErrArgument] с хвостом «chat id». Пустой текст — хвост «text». Пустая сессия — [ErrSession].
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, runner *Runner) (SentMessage, error) {
 	text = strings.TrimSpace(text)
-	if chatID <= 0 || text == "" {
-		return SentMessage{}, fmt.Errorf("%w: message", ErrArgument)
+	if chatID <= 0 {
+		return SentMessage{}, fmt.Errorf("%w: chat id", ErrArgument)
+	}
+	if text == "" {
+		return SentMessage{}, fmt.Errorf("%w: text", ErrArgument)
 	}
 	csrf, userID := c.session()
 	if csrf == "" || userID <= 0 {
 		return SentMessage{}, ErrSession
 	}
-	status, body, err := c.postMessage(ctx, csrf, userID, chatID, text)
+	status, body, err := c.postMessage(ctx, csrf, userID, chatID, text, 0)
 	if err != nil {
 		return SentMessage{}, err
 	}
+	return c.sentMessage(status, body, chatID, text, runner)
+}
+
+func (c *Client) sentMessage(status int, body []byte, chatID int64, fallback string, runner *Runner) (SentMessage, error) {
 	sent, err := parse.ParseSent(body, chatID)
 	if err != nil {
-		return SentMessage{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return SentMessage{}, c.parseErr(err)
 	}
 	if sent.ResponseError != "" {
 		if messageFlood(sent.ResponseError) {
@@ -47,30 +54,36 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, run
 		}
 		return SentMessage{}, &APIError{Status: status, Message: redact(c.goldenKey, sent.ResponseError)}
 	}
-	if sent.HasNode && sent.ID > 0 && sent.HasText {
-		if runner != nil {
-			runner.RememberOutgoing(chatID, sent.ID)
-		}
-		return SentMessage{ID: sent.ID, ChatID: chatID, Text: sent.Text}, nil
+	if !sent.Accepted {
+		return SentMessage{}, fmt.Errorf("%w: message", ErrParse)
 	}
-	if sent.Accepted && !sent.HasNode {
-		return SentMessage{ChatID: chatID, Text: text}, nil
+	text := sent.Text
+	if text == "" {
+		text = fallback
 	}
-	return SentMessage{}, fmt.Errorf("%w: message", ErrParse)
+	if sent.ID > 0 && runner != nil {
+		runner.RememberOutgoing(chatID, sent.ID)
+	}
+	return SentMessage{ID: sent.ID, ChatID: chatID, Text: text}, nil
 }
 
-func (c *Client) postMessage(ctx context.Context, csrf string, userID, chatID int64, text string) (int, []byte, error) {
+func (c *Client) postMessage(ctx context.Context, csrf string, userID, chatID int64, text string, imageID int64) (int, []byte, error) {
 	objects, err := runnerObjects(userID, "", "")
 	if err != nil {
 		return 0, nil, err
 	}
+	data := map[string]any{
+		"node":         chatID,
+		"last_message": -1,
+		"content":      text,
+	}
+	if imageID > 0 {
+		data["image_id"] = imageID
+		data["content"] = ""
+	}
 	payload, err := json.Marshal(map[string]any{
 		"action": "chat_message",
-		"data": map[string]any{
-			"node":         chatID,
-			"last_message": -1,
-			"content":      text,
-		},
+		"data":   data,
 	})
 	if err != nil {
 		return 0, nil, fmt.Errorf("funpay: message: %w", err)

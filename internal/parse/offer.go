@@ -20,10 +20,8 @@ type OfferForm struct {
 }
 
 type RaiseBody struct {
-	Wait      *int64
-	URL       string
-	ErrorText string
-	HasError  bool
+	Wait *int64
+	URL  string
 }
 
 func ParseOfferForm(body []byte) (OfferForm, error) {
@@ -201,10 +199,8 @@ func ParseRaise(body []byte) (RaiseBody, error) {
 		return RaiseBody{}, fmt.Errorf("%w: json", errOffer)
 	}
 	var doc struct {
-		Wait  json.RawMessage `json:"wait"`
-		URL   string          `json:"url"`
-		Error json.RawMessage `json:"error"`
-		Msg   string          `json:"msg"`
+		Wait json.RawMessage `json:"wait"`
+		URL  string          `json:"url"`
 	}
 	if err := json.Unmarshal(trim, &doc); err != nil {
 		return RaiseBody{}, fmt.Errorf("%w: json", errOffer)
@@ -218,30 +214,5 @@ func ParseRaise(body []byte) (RaiseBody, error) {
 		}
 		out.Wait = &n
 	}
-	text, bad := raiseError(doc.Error, doc.Msg)
-	out.HasError = bad
-	out.ErrorText = text
 	return out, nil
-}
-
-func raiseError(raw json.RawMessage, msg string) (string, bool) {
-	val := bytes.TrimSpace(raw)
-	if len(val) == 0 || string(val) == "null" || string(val) == "false" {
-		return "", false
-	}
-	var text string
-	if err := json.Unmarshal(val, &text); err == nil {
-		text = strings.TrimSpace(text)
-		if text == "" {
-			return "", false
-		}
-		return text, true
-	}
-	if string(val) == "true" {
-		if strings.TrimSpace(msg) != "" {
-			return strings.TrimSpace(msg), true
-		}
-		return "true", true
-	}
-	return strings.TrimSpace(string(val)), true
 }

@@ -15,11 +15,13 @@ type Event struct {
 	Message *ChatNote
 }
 
-// OrderCard — краткая карточка заказа с первой страницы продаж.
+// OrderCard — краткая карточка заказа со страницы продаж или покупок.
+// User — текст ячейки второй стороны, не роль покупателя.
+// Status — подпись ячейки, не константа [OrderPaid].
 // HasPrice ложен, если узла цены не было: Price тогда не сумма заказа.
 type OrderCard struct {
 	ID       string
-	Buyer    string
+	User     string
 	Status   string
 	Price    Money
 	HasPrice bool

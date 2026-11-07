@@ -21,7 +21,7 @@ func (c *Client) Refund(ctx context.Context, orderID string) error {
 	form := url.Values{}
 	form.Set("id", id)
 	form.Set("csrf_token", csrf)
-	status, body, err := c.postForm(ctx, "/orders/refund", form, false)
+	status, body, err := c.postForm(ctx, "/orders/refund", form)
 	if err != nil {
 		return err
 	}

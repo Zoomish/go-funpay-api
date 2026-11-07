@@ -271,7 +271,7 @@ func TestSendMessageRejectsEmpty(t *testing.T) {
 
 func TestSendMessageWithoutTextNode(t *testing.T) {
 	t.Parallel()
-	const bad = `{"response":{},"objects":[{"type":"chat_node","data":{"node":{"id":10},"messages":[{"id":77,"html":"<div class=\"other\">x</div>"}]}}]}`
+	const bad = `{"response":{},"objects":[{"type":"chat_node","data":{"node":{"id":10},"messages":[{"id":99,"html":"<div class=\"other\">x</div>"}]}},{"type":"chat_bookmarks","data":{"html":"<div class=\"contact-list\"><a class=\"contact-item\" data-id=\"10\" data-node-msg=\"77\"></a></div>"}}]}`
 	var polls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "orders/trade") {
@@ -300,14 +300,18 @@ func TestSendMessageWithoutTextNode(t *testing.T) {
 	if _, err := runner.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.SendMessage(context.Background(), 10, "x", runner); !errors.Is(err, ErrParse) {
-		t.Fatalf("got %v", err)
+	sent, err := c.SendMessage(context.Background(), 10, "x", runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.ID != 77 {
+		t.Fatalf("%#v", sent)
 	}
 	events, err := runner.Poll(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 1 || events[0].Kind != EventNewMessage || events[0].Message.MessageID != 77 {
+	if len(events) != 0 {
 		t.Fatalf("%#v", events)
 	}
 }

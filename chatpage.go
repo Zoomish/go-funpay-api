@@ -55,7 +55,7 @@ func (c *Client) chatPage(ctx context.Context, chatID int64) (ChatPage, error) {
 	}
 	lines, err := parse.ParseChatPage(body)
 	if err != nil {
-		return ChatPage{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return ChatPage{}, c.parseErr(err)
 	}
 	return chatPage(lines, true), nil
 }
@@ -78,7 +78,7 @@ func (c *Client) chatOlder(ctx context.Context, chatID, before int64) (ChatPage,
 	}
 	lines, more, err := parse.ParseChatHistory(body)
 	if err != nil {
-		return ChatPage{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return ChatPage{}, c.parseErr(err)
 	}
 	return chatPage(lines, more), nil
 }

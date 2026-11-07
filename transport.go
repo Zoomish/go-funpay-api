@@ -22,7 +22,6 @@ type request struct {
 	header             http.Header
 	body               []byte
 	idempotent         bool
-	expectJSON         bool
 	skipSessionRefresh bool
 }
 
@@ -98,11 +97,6 @@ func (c *Client) do(ctx context.Context, r request) (int, http.Header, []byte, *
 				return status, header, body, final, err
 			}
 			continue
-		}
-		if r.expectJSON && status == http.StatusOK {
-			if apiErr := c.jsonError(status, body); apiErr != nil {
-				return status, header, body, final, apiErr
-			}
 		}
 		if status < 200 || status >= 300 {
 			return status, header, body, final, &StatusError{Status: status}
@@ -220,60 +214,54 @@ func retryAfter(header http.Header) time.Duration {
 	return d
 }
 
-func (c *Client) jsonError(status int, body []byte) error {
-	trim := bytes.TrimSpace(body)
-	if len(trim) == 0 || trim[0] != '{' {
-		if len(trim) == 0 || json.Valid(trim) {
-			return nil
-		}
-		return fmt.Errorf("%w: json", ErrParse)
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(trim, &raw); err != nil {
-		return wrapParse(c.goldenKey, err)
-	}
-	code, msg, ok := jsonProblem(raw["error"])
-	if !ok {
-		code, msg, ok = jsonProblem(raw["errors"])
-	}
-	if !ok {
+func (c *Client) apiError(status int, body []byte) *APIError {
+	code, text, bad, broken := apiProblem(body, c.goldenKey)
+	if broken || !bad {
 		return nil
 	}
-	return &APIError{
-		Status:  status,
-		Code:    redact(c.goldenKey, code),
-		Message: redact(c.goldenKey, msg),
+	return &APIError{Status: status, Code: code, Message: text}
+}
+
+func (c *Client) parseErr(err error) error {
+	if err == nil {
+		return nil
 	}
+	return wrapParse(c.goldenKey, err)
 }
 
 func jsonAPIResult(status int, body []byte, secret string) error {
-	if status != http.StatusOK || !jsonObject(body) {
+	if status != http.StatusOK {
 		return fmt.Errorf("%w: json", ErrParse)
 	}
-	trim := bytes.TrimSpace(body)
+	code, text, bad, broken := apiProblem(body, secret)
+	if broken {
+		return fmt.Errorf("%w: json", ErrParse)
+	}
+	if !bad {
+		return nil
+	}
+	return &APIError{Status: status, Code: code, Message: text}
+}
+
+func apiProblem(body []byte, secret string) (code, text string, bad, broken bool) {
+	if !jsonObject(body) {
+		return "", "", false, true
+	}
 	var doc struct {
 		Error  json.RawMessage `json:"error"`
 		Errors json.RawMessage `json:"errors"`
 		Msg    string          `json:"msg"`
 	}
-	if err := json.Unmarshal(trim, &doc); err != nil {
-		return fmt.Errorf("%w: json", ErrParse)
+	if err := json.Unmarshal(bytes.TrimSpace(body), &doc); err != nil {
+		return "", "", false, true
 	}
-	if code, text, bad := actionProblem(doc.Error, doc.Msg); bad {
-		return &APIError{
-			Status:  status,
-			Code:    redact(secret, code),
-			Message: redact(secret, text),
-		}
+	if code, text, bad = actionProblem(doc.Error, doc.Msg); bad {
+		return redact(secret, code), redact(secret, text), true, false
 	}
-	if code, text, bad := jsonProblem(doc.Errors); bad {
-		return &APIError{
-			Status:  status,
-			Code:    redact(secret, code),
-			Message: redact(secret, text),
-		}
+	if code, text, bad = jsonProblem(doc.Errors); bad {
+		return redact(secret, code), redact(secret, text), true, false
 	}
-	return nil
+	return "", "", false, false
 }
 
 func actionProblem(raw json.RawMessage, msg string) (string, string, bool) {

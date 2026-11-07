@@ -31,15 +31,18 @@ func (c *Client) Chips(ctx context.Context, nodeID int64) (ChipForm, error) {
 	}
 	fields, err := parse.ParseChipFields(body)
 	if err != nil {
-		return ChipForm{}, fmt.Errorf("%w: %v", ErrParse, err)
+		return ChipForm{}, c.parseErr(err)
 	}
 	return ChipForm{NodeID: nodeID, Fields: fields}, nil
 }
 
 // SaveChips сохраняет поля фишек. Запрос не повторяется.
 func (c *Client) SaveChips(ctx context.Context, form ChipForm) error {
-	if form.NodeID <= 0 || len(form.Fields) == 0 {
-		return fmt.Errorf("%w: chips", ErrArgument)
+	if form.NodeID <= 0 {
+		return fmt.Errorf("%w: node id", ErrArgument)
+	}
+	if len(form.Fields) == 0 {
+		return fmt.Errorf("%w: fields", ErrArgument)
 	}
 	csrf, err := c.csrfToken()
 	if err != nil {
@@ -50,7 +53,7 @@ func (c *Client) SaveChips(ctx context.Context, form ChipForm) error {
 		body.Set(key, value)
 	}
 	body.Set("csrf_token", csrf)
-	status, raw, err := c.postForm(ctx, "/chips/saveOffers", body, false)
+	status, raw, err := c.postForm(ctx, "/chips/saveOffers", body)
 	if err != nil {
 		return err
 	}

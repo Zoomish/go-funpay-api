@@ -2,7 +2,9 @@ package funpay
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -93,7 +95,7 @@ func TestPollTwoTicks(t *testing.T) {
 		switch event.Kind {
 		case EventNewOrder:
 			sawOrder = true
-			if event.Order == nil || event.Order.ID != "NEWID" || event.Order.Buyer != "buyer-two" || event.Order.Price.Minor != 5000 {
+			if event.Order == nil || event.Order.ID != "NEWID" || event.Order.User != "buyer-two" || event.Order.Price.Minor != 5000 {
 				t.Fatalf("order %#v", event.Order)
 			}
 		case EventNewMessage:
@@ -329,6 +331,7 @@ func TestPollQuietSecondTick(t *testing.T) {
 	tick := readTestdata(t, "testdata/runner_tick1.json")
 	trade := readTestdata(t, "testdata/orders_trade.html")
 	var n atomic.Int32
+	var tradeHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/runner/":
@@ -338,6 +341,7 @@ func TestPollQuietSecondTick(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{"objects":[],"response":false}`)
 		case "/orders/trade":
+			tradeHits.Add(1)
 			_, _ = w.Write(trade)
 		default:
 			http.NotFound(w, r)
@@ -352,5 +356,85 @@ func TestPollQuietSecondTick(t *testing.T) {
 	}
 	if events, err := runner.Poll(context.Background()); err != nil || events != nil {
 		t.Fatalf("quiet %v %#v", err, events)
+	}
+	if tradeHits.Load() != 1 {
+		t.Fatalf("trade gets %d", tradeHits.Load())
+	}
+}
+
+func TestPollOutgoingBeforeSnapshot(t *testing.T) {
+	t.Parallel()
+	const empty = `{"objects":[{"type":"chat_bookmarks","tag":"a","data":{"html":"<div class=\"contact-list\"></div>"}},{"type":"orders_counters","tag":"b","data":{"seller":0}}]}`
+	const back = `{"objects":[{"type":"chat_bookmarks","tag":"a","data":{"html":"<div class=\"contact-list\"><a class=\"contact-item\" data-id=\"99\" data-node-msg=\"7\"><div class=\"contact-item-message\">hi</div></a></div>"}},{"type":"orders_counters","tag":"b","data":{"seller":0}}]}`
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/orders/trade" {
+			_, _ = io.WriteString(w, `<div class="dyn-table"></div>`)
+			return
+		}
+		if n.Add(1) == 1 {
+			_, _ = io.WriteString(w, empty)
+			return
+		}
+		_, _ = io.WriteString(w, back)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	if _, err := runner.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	runner.RememberOutgoing(99, 7)
+	events, err := runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("%#v", events)
+	}
+}
+
+func TestPollEmptyBookmarkText(t *testing.T) {
+	t.Parallel()
+	page := func(id int64, text string) []byte {
+		html := fmt.Sprintf(`<div class="contact-list"><a class="contact-item" data-id="10" data-node-msg="%d"><div class="contact-item-message">%s</div></a></div>`, id, text)
+		raw, _ := json.Marshal(map[string]any{
+			"objects": []any{
+				map[string]any{"type": "chat_bookmarks", "tag": "a", "data": map[string]any{"html": html}},
+				map[string]any{"type": "orders_counters", "tag": "b", "data": map[string]any{"seller": 0}},
+			},
+		})
+		return raw
+	}
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/orders/trade" {
+			_, _ = io.WriteString(w, `<div class="dyn-table"></div>`)
+			return
+		}
+		switch n.Add(1) {
+		case 1:
+			_, _ = w.Write(page(5, "old"))
+		case 2:
+			_, _ = w.Write(page(9, ""))
+		default:
+			_, _ = w.Write(page(8, "later"))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	if _, err := runner.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events, err := runner.Poll(context.Background())
+	if err != nil || len(events) != 0 {
+		t.Fatalf("empty %v %#v", err, events)
+	}
+	events, err = runner.Poll(context.Background())
+	if err != nil || len(events) != 0 {
+		t.Fatalf("older %v %#v", err, events)
 	}
 }
