@@ -121,7 +121,7 @@ func TestPollStatusChangeIsQuiet(t *testing.T) {
 	t.Parallel()
 	tick := readTestdata(t, "testdata/runner_tick1.json")
 	paid := readTestdata(t, "testdata/orders_trade.html")
-	closed := []byte(`<a class="tc-item" data-order="ABCD" href="/orders/ABCD/"><div class="tc-user">buyer</div><div class="tc-status">closed</div><div class="tc-price">100,00 ₽</div></a>`)
+	closed := []byte(`<div class="dyn-table"><a class="tc-item" data-order="ABCD" href="/orders/ABCD/"><br><div class="tc-user">buyer</div><div class="tc-status">closed</div><div class="tc-price">100,00 ₽</div></a></div>`)
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/runner/" {
@@ -277,4 +277,49 @@ func TestPollAndRememberRace(t *testing.T) {
 		runner.RememberOutgoing(10, 101)
 	}()
 	wg.Wait()
+}
+
+func TestPollRebuildsCSRF(t *testing.T) {
+	t.Parallel()
+	tick := readTestdata(t, "testdata/runner_tick1.json")
+	trade := readTestdata(t, "testdata/orders_trade.html")
+	home := readTestdata(t, "testdata/home.html")
+	var posts atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /runner/", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(body))
+		if posts.Add(1) == 1 {
+			http.Redirect(w, r, "/account/login", http.StatusFound)
+			return
+		}
+		if form.Get("csrf_token") != "csrf-from-home" {
+			t.Errorf("csrf %q", form.Get("csrf_token"))
+		}
+		_, _ = w.Write(tick)
+	})
+	mux.HandleFunc("GET /account/login", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "login")
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(home)
+	})
+	mux.HandleFunc("GET /orders/trade", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(trade)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("old-csrf", 42)
+	if _, err := NewRunner(c).Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if posts.Load() != 2 {
+		t.Fatalf("posts %d", posts.Load())
+	}
+	csrf, id := c.session()
+	if csrf != "csrf-from-home" || id != 42 {
+		t.Fatalf("session %s %d", csrf, id)
+	}
 }

@@ -29,11 +29,16 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 	field := ""
 	fieldDepth := 0
 	var buf strings.Builder
+	sawFrame := false
 	for {
-		switch z.Next() {
+		tt := z.Next()
+		switch tt {
 		case htmlparser.ErrorToken:
 			if z.Err() != io.EOF {
 				return nil, fmt.Errorf("%w: html", errOrder)
+			}
+			if !sawFrame {
+				return nil, fmt.Errorf("%w: list", errOrder)
 			}
 			return items, nil
 		case htmlparser.TextToken:
@@ -45,26 +50,31 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 			attrs := tagAttrs(z, hasAttr)
 			tag := string(name)
 			if item != nil {
-				itemDepth++
-				if field != "" {
-					fieldDepth++
-					continue
-				}
-				if tag == "div" {
-					switch {
-					case hasClass(attrs["class"], "tc-user"):
-						field = "buyer"
-					case hasClass(attrs["class"], "tc-status"):
-						field = "status"
-					case hasClass(attrs["class"], "tc-price"):
-						field = "price"
-					default:
+				if opensScope(tt, tag) {
+					itemDepth++
+					if field != "" {
+						fieldDepth++
 						continue
 					}
-					fieldDepth = 1
-					buf.Reset()
+					if tag == "div" {
+						switch {
+						case hasClass(attrs["class"], "tc-user"):
+							field = "buyer"
+						case hasClass(attrs["class"], "tc-status"):
+							field = "status"
+						case hasClass(attrs["class"], "tc-price"):
+							field = "price"
+						default:
+							continue
+						}
+						fieldDepth = 1
+						buf.Reset()
+					}
 				}
 				continue
+			}
+			if tag == "div" && hasClass(attrs["class"], "dyn-table") {
+				sawFrame = true
 			}
 			if tag == "a" && hasClass(attrs["class"], "tc-item") {
 				id := tradeID(attrs)

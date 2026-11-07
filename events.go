@@ -16,11 +16,13 @@ type Event struct {
 }
 
 // OrderCard — краткая карточка заказа с первой страницы продаж.
+// HasPrice ложен, если узла цены не было: Price тогда не сумма заказа.
 type OrderCard struct {
-	ID     string
-	Buyer  string
-	Status string
-	Price  Money
+	ID       string
+	Buyer    string
+	Status   string
+	Price    Money
+	HasPrice bool
 }
 
 // ChatNote — последнее сообщение чата из закладок runner.

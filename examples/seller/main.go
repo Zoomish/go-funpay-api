@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"os"
-	"strconv"
 
 	"github.com/Zoomish/go-funpay-api"
 )
@@ -26,6 +25,9 @@ func main() {
 		log.Fatal(err)
 	}
 	runner := funpay.NewRunner(c)
+	if _, err = runner.Poll(ctx); err != nil {
+		log.Fatal(err)
+	}
 	events, err := runner.Poll(ctx)
 	if err != nil {
 		log.Fatal(err)
@@ -45,20 +47,6 @@ func main() {
 				continue
 			}
 			log.Printf("order %s", event.Order.ID)
-		}
-	}
-	if chat := os.Getenv("FUNPAY_CHAT_ID"); chat != "" {
-		id, err := strconv.ParseInt(chat, 10, 64)
-		if err != nil {
-			log.Fatal(err)
-		}
-		if _, err = c.SendMessage(ctx, id, "принял", runner); err != nil {
-			log.Fatal(err)
-		}
-	}
-	if orderID := os.Getenv("FUNPAY_ORDER_ID"); orderID != "" {
-		if err = c.Refund(ctx, orderID); err != nil {
-			log.Fatal(err)
 		}
 	}
 }

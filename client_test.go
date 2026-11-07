@@ -25,6 +25,8 @@ func TestNewRejects(t *testing.T) {
 		{name: "locale", opts: Options{GoldenKey: "k", UserAgent: "ua", Locale: "de"}, want: ErrLocale},
 		{name: "scheme", opts: Options{GoldenKey: "k", UserAgent: "ua", BaseURL: "ftp://funpay.com"}, want: ErrBaseURL},
 		{name: "relative", opts: Options{GoldenKey: "k", UserAgent: "ua", BaseURL: "/funpay"}, want: ErrBaseURL},
+		{name: "path", opts: Options{GoldenKey: "k", UserAgent: "ua", BaseURL: "https://funpay.com/en"}, want: ErrBaseURL},
+		{name: "query", opts: Options{GoldenKey: "k", UserAgent: "ua", BaseURL: "https://funpay.com?a=1"}, want: ErrBaseURL},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

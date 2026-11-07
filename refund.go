@@ -31,7 +31,7 @@ func (c *Client) Refund(ctx context.Context, orderID string) error {
 func refundOrderID(raw string) (string, error) {
 	id := strings.TrimPrefix(strings.TrimSpace(raw), "#")
 	if strings.TrimSpace(id) == "" {
-		return "", fmt.Errorf("funpay: order id")
+		return "", fmt.Errorf("%w: order id", ErrArgument)
 	}
 	return id, nil
 }

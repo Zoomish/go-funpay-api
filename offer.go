@@ -33,7 +33,7 @@ type RaiseResult struct {
 // Offer читает форму редактирования лота.
 func (c *Client) Offer(ctx context.Context, offerID int64) (Offer, error) {
 	if offerID <= 0 {
-		return Offer{}, fmt.Errorf("funpay: offer id")
+		return Offer{}, fmt.Errorf("%w: offer id", ErrArgument)
 	}
 	if _, err := c.csrfToken(); err != nil {
 		return Offer{}, err
@@ -77,7 +77,8 @@ func (c *Client) Offer(ctx context.Context, offerID int64) (Offer, error) {
 	}, nil
 }
 
-// SaveOffer отправляет Fields. csrf_token берётся из сессии.
+// SaveOffer отправляет только Fields и подставляет csrf_token из сессии.
+// Price, Amount, Active и Title в запрос не попадают.
 // Успех только у JSON без error и errors.
 func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 	csrf, err := c.csrfToken()
@@ -99,7 +100,7 @@ func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 // Raise поднимает лоты игры. nodeIDs передаёт вызывающий.
 func (c *Client) Raise(ctx context.Context, gameID int64, nodeIDs []int64) (RaiseResult, error) {
 	if gameID <= 0 || len(nodeIDs) == 0 {
-		return RaiseResult{}, fmt.Errorf("funpay: raise ids")
+		return RaiseResult{}, fmt.Errorf("%w: raise ids", ErrArgument)
 	}
 	csrf, err := c.csrfToken()
 	if err != nil {
@@ -125,11 +126,11 @@ func (c *Client) Raise(ctx context.Context, gameID int64, nodeIDs []int64) (Rais
 	}
 	if parsed.HasError {
 		if raiseCooldown(parsed.ErrorText) {
-			return RaiseResult{}, &RaiseCooldownError{Wait: raiseWait(parsed.Wait, parsed.ErrorText)}
+			return RaiseResult{}, &RaiseCooldownError{Wait: raiseWait(parsed.Wait)}
 		}
 		return RaiseResult{}, &APIError{Status: http.StatusOK, Message: redact(c.goldenKey, parsed.ErrorText)}
 	}
-	return RaiseResult{NextWait: raiseWait(parsed.Wait, "")}, nil
+	return RaiseResult{NextWait: raiseWait(parsed.Wait)}, nil
 }
 
 func (c *Client) postForm(ctx context.Context, path string, form url.Values, expectJSON bool) (int, []byte, error) {
@@ -156,43 +157,9 @@ func raiseCooldown(text string) bool {
 	return strings.Contains(text, "Подождите") || strings.Contains(text, "Please wait") || strings.Contains(text, "Зачекайте")
 }
 
-func raiseWait(seconds *int64, text string) time.Duration {
-	if seconds != nil {
-		if *seconds < 0 {
-			return 0
-		}
-		return time.Duration(*seconds) * time.Second
-	}
-	n := firstInt(text)
-	if n < 0 {
+func raiseWait(seconds *int64) time.Duration {
+	if seconds == nil || *seconds < 0 {
 		return 0
 	}
-	return time.Duration(n) * time.Second
-}
-
-func firstInt(s string) int64 {
-	start := -1
-	for i, r := range s {
-		if r >= '0' && r <= '9' {
-			if start < 0 {
-				start = i
-			}
-			continue
-		}
-		if start >= 0 {
-			n, err := strconv.ParseInt(s[start:i], 10, 64)
-			if err != nil {
-				return -1
-			}
-			return n
-		}
-	}
-	if start < 0 {
-		return -1
-	}
-	n, err := strconv.ParseInt(s[start:], 10, 64)
-	if err != nil {
-		return -1
-	}
-	return n
+	return time.Duration(*seconds) * time.Second
 }

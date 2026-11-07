@@ -21,7 +21,7 @@ func TestSendMessage(t *testing.T) {
 	var polls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "orders/trade") {
-			_, _ = io.WriteString(w, "<html></html>")
+			_, _ = io.WriteString(w, `<div class="dyn-table"></div>`)
 			return
 		}
 		if r.URL.Path != "/runner/" {
@@ -141,8 +141,7 @@ func TestSendMessageFlood(t *testing.T) {
 			c := testClient(t, srv, Options{})
 			c.setSession("csrf-test", 42)
 			_, err := c.SendMessage(context.Background(), 10, "hi", nil)
-			var rl *RateLimitedError
-			if !errors.As(err, &rl) || !errors.Is(err, ErrRateLimited) || rl.RetryAfter != 0 {
+			if !errors.Is(err, ErrMessageFlood) {
 				t.Fatalf("got %v", err)
 			}
 			if hits.Load() != 1 {
@@ -276,7 +275,7 @@ func TestSendMessageWithoutTextNode(t *testing.T) {
 	var polls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "orders/trade") {
-			_, _ = io.WriteString(w, "<html></html>")
+			_, _ = io.WriteString(w, `<div class="dyn-table"></div>`)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)

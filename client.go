@@ -93,7 +93,7 @@ func New(opts Options) (*Client, error) {
 	retries := defaultMaxRetries
 	if opts.MaxRetries != nil {
 		if *opts.MaxRetries < 0 {
-			return nil, fmt.Errorf("funpay: max retries must be >= 0")
+			return nil, fmt.Errorf("%w: max retries", ErrArgument)
 		}
 		retries = *opts.MaxRetries
 	}
@@ -103,14 +103,14 @@ func New(opts Options) (*Client, error) {
 		backoffMin = defaultBackoffMin
 	}
 	if backoffMin < 0 {
-		return nil, fmt.Errorf("funpay: retry backoff min must be >= 0")
+		return nil, fmt.Errorf("%w: retry backoff", ErrArgument)
 	}
 	backoffMax := opts.RetryBackoffMax
 	if backoffMax == 0 || backoffMax > maxBackoff {
 		backoffMax = maxBackoff
 	}
 	if backoffMax < 0 {
-		return nil, fmt.Errorf("funpay: retry backoff max must be >= 0")
+		return nil, fmt.Errorf("%w: retry backoff", ErrArgument)
 	}
 	if backoffMin > backoffMax {
 		backoffMin = backoffMax
@@ -139,7 +139,7 @@ func parseBaseURL(raw string) (*url.URL, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBaseURL, err)
 	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
 		return nil, fmt.Errorf("%w: scheme and host are required", ErrBaseURL)
 	}
 	return u, nil

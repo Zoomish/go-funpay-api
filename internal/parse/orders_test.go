@@ -26,11 +26,19 @@ func TestParseTradeWithoutID(t *testing.T) {
 	if !errors.Is(err, errOrder) {
 		t.Fatalf("got %v", err)
 	}
-	got, err := ParseTrade([]byte(`<a class="tc-item" href="/orders/ONLY/"><div class="tc-user">b</div></a>`))
+	got, err := ParseTrade([]byte(`<div class="dyn-table"><a class="tc-item" href="/orders/ONLY/"><br><div class="tc-user">b</div></a></div>`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].ID != "ONLY" || got[0].HasPrice {
 		t.Fatalf("%#v", got)
+	}
+	_, err = ParseTrade([]byte(`<html><body><p>no table</p></body></html>`))
+	if !errors.Is(err, errOrder) {
+		t.Fatalf("frame %v", err)
+	}
+	empty, err := ParseTrade([]byte(`<div class="dyn-table"></div>`))
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty %#v %v", empty, err)
 	}
 }

@@ -19,11 +19,13 @@ type SentMessage struct {
 }
 
 // SendMessage отправляет текст в чат. Запрос не повторяется.
-// runner может быть nil. Иначе id сообщения помечается своим для следующего Poll.
+// runner, если не nil, после успешного разбора текста вызывает RememberOutgoing и не подставляет tag текущего Poll.
+// ErrParse здесь значит, что ответ не прочитан: сообщение могло уйти, и следующий Poll может показать его как входящее.
+// До отправки пустой текст и неположительный chatID — [ErrArgument], пустая сессия — [ErrSession].
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, runner *Runner) (SentMessage, error) {
 	text = strings.TrimSpace(text)
 	if chatID <= 0 || text == "" {
-		return SentMessage{}, fmt.Errorf("funpay: message")
+		return SentMessage{}, fmt.Errorf("%w: message", ErrArgument)
 	}
 	csrf, userID := c.session()
 	if csrf == "" || userID <= 0 {
@@ -39,7 +41,7 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, run
 	}
 	if sent.ResponseError != "" {
 		if messageFlood(sent.ResponseError) {
-			return SentMessage{}, &RateLimitedError{}
+			return SentMessage{}, ErrMessageFlood
 		}
 		return SentMessage{}, &APIError{Status: status, Message: redact(c.goldenKey, sent.ResponseError)}
 	}

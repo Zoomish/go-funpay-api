@@ -32,7 +32,9 @@ type Balance struct {
 	EUR CurrencyBalance
 }
 
-// Profile читает ник и бейдж баланса с главной и обновляет csrf.
+// Profile читает ник и бейдж баланса с главной.
+// Если data-app-data разобран, csrf и userId записываются даже когда ник или бейдж сломаны.
+// Locale в результате взята со страницы и не меняет локаль клиента.
 func (c *Client) Profile(ctx context.Context) (Profile, error) {
 	_, _, body, _, err := c.do(ctx, request{
 		method:     http.MethodGet,
@@ -58,9 +60,10 @@ func (c *Client) Profile(ctx context.Context) (Profile, error) {
 }
 
 // Balance читает data-balance-* со страницы лота offerID.
+// Загруженная сессия для этого запроса не нужна.
 func (c *Client) Balance(ctx context.Context, offerID int64) (Balance, error) {
 	if offerID <= 0 {
-		return Balance{}, fmt.Errorf("funpay: offer id")
+		return Balance{}, fmt.Errorf("%w: offer id", ErrArgument)
 	}
 	query := url.Values{}
 	query.Set("id", strconv.FormatInt(offerID, 10))

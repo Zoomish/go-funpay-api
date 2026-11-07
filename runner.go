@@ -3,6 +3,7 @@ package funpay
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -51,8 +52,13 @@ func (r *Runner) remember(chatID, messageID int64) {
 	set[messageID] = struct{}{}
 }
 
-// Poll делает один запрос закладок и одну первую страницу продаж.
+// Poll делает один POST /runner/ и один GET первой страницы /orders/trade.
 // Первый успешный тик запоминает снимок и возвращает nil.
+// Новый заказ — это id, которого не было на прошлой первой странице; смена статуса того же id молчит.
+// Id, ушедший со страницы и вернувшийся, снова новый.
+// Новое сообщение — последняя реплика закладки с большим data-node-msg и текстом.
+// Узел без текста событие не даёт, но сдвигает запомненный id.
+// Один Runner обслуживает одну горутину.
 func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	csrf, userID := r.client.session()
 	if csrf == "" || userID <= 0 {
@@ -62,7 +68,7 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	chatTag, orderTag := r.chatTag, r.orderTag
 	r.mu.Unlock()
 
-	runnerBody, err := r.postRunner(ctx, csrf, userID, chatTag, orderTag)
+	runnerBody, err := r.postRunner(ctx, chatTag, orderTag)
 	if err != nil {
 		return nil, err
 	}
@@ -92,26 +98,40 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	return r.commit(bookmarks, orders, nextChat, nextOrder), nil
 }
 
-func (r *Runner) postRunner(ctx context.Context, csrf string, userID int64, chatTag, orderTag string) ([]byte, error) {
-	objects, err := runnerObjects(userID, chatTag, orderTag)
-	if err != nil {
-		return nil, err
-	}
-	form := url.Values{}
-	form.Set("csrf_token", csrf)
-	form.Set("objects", string(objects))
-	form.Set("request", "false")
+func (r *Runner) postRunner(ctx context.Context, chatTag, orderTag string) ([]byte, error) {
 	header := make(http.Header)
 	header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
 	header.Set("X-Requested-With", "XMLHttpRequest")
-	_, _, body, _, err := r.client.do(ctx, request{
-		method:     http.MethodPost,
-		path:       "/runner/",
-		header:     header,
-		body:       []byte(form.Encode()),
-		idempotent: true,
-	})
-	return body, err
+	for attempt := 0; attempt < 2; attempt++ {
+		csrf, userID := r.client.session()
+		if csrf == "" || userID <= 0 {
+			return nil, ErrSession
+		}
+		objects, err := runnerObjects(userID, chatTag, orderTag)
+		if err != nil {
+			return nil, err
+		}
+		form := url.Values{}
+		form.Set("csrf_token", csrf)
+		form.Set("objects", string(objects))
+		form.Set("request", "false")
+		_, _, body, _, err := r.client.do(ctx, request{
+			method:             http.MethodPost,
+			path:               "/runner/",
+			header:             header,
+			body:               []byte(form.Encode()),
+			idempotent:         true,
+			skipSessionRefresh: true,
+		})
+		if errors.Is(err, ErrUnauthenticated) && attempt == 0 {
+			if err = r.client.Refresh(ctx); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		return body, err
+	}
+	return nil, ErrUnauthenticated
 }
 
 func runnerObjects(userID int64, chatTag, orderTag string) ([]byte, error) {
@@ -138,10 +158,11 @@ func (r *Runner) commit(chats []parse.Bookmark, orders []parse.TradeOrder, chatT
 			continue
 		}
 		card := OrderCard{
-			ID:     order.ID,
-			Buyer:  order.Buyer,
-			Status: order.Status,
-			Price:  Money{Minor: order.Price.Minor, Currency: order.Price.Currency},
+			ID:       order.ID,
+			Buyer:    order.Buyer,
+			Status:   order.Status,
+			Price:    Money{Minor: order.Price.Minor, Currency: order.Price.Currency},
+			HasPrice: order.HasPrice,
 		}
 		events = append(events, Event{Kind: EventNewOrder, Order: &card})
 	}

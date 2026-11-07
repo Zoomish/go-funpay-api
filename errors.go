@@ -21,6 +21,11 @@ var (
 	// ErrSession — csrf ещё не загружен через [Refresh].
 	ErrSession = errors.New("funpay: session is not loaded")
 
+	// ErrArgument — аргумент отклонён до сети.
+	ErrArgument = errors.New("funpay: invalid argument")
+
+	ErrMessageFlood = errors.New("funpay: message flood")
+
 	ErrRaiseCooldown   = errors.New("funpay: raise cooldown")
 	ErrRaiseIncomplete = errors.New("funpay: raise incomplete")
 )

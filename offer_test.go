@@ -39,7 +39,7 @@ func TestOffer(t *testing.T) {
 	if _, ok := offer.Fields["auto"]; ok {
 		t.Fatalf("unchecked checkbox %#v", offer.Fields)
 	}
-	if _, ok := offer.Fields["secret"]; ok {
+	if _, ok := offer.Fields["secret"]; !ok || offer.Fields["secret"] != "x" {
 		t.Fatalf("hidden select %#v", offer.Fields)
 	}
 	if got != "/en/lots/offerEdit?offer=15" {
@@ -114,6 +114,7 @@ func TestSaveOfferJSON(t *testing.T) {
 		{body: `{"error":false}`},
 		{body: `{"errors":{"price":"bad"}}`, wantErr: true, message: "price=bad"},
 		{body: `{"error":true,"msg":"нельзя"}`, wantErr: true, message: "нельзя"},
+		{body: `{"error":{"code":"E","message":"m"}}`, wantErr: true, message: "m"},
 		{body: `not-json`, wantErr: true},
 	}
 	for _, page := range pages {
@@ -233,7 +234,22 @@ func TestRaiseCooldown(t *testing.T) {
 	c.setSession("csrf-test", 42)
 	_, err := c.Raise(context.Background(), 7, []int64{1})
 	var cool *RaiseCooldownError
-	if !errors.As(err, &cool) || !errors.Is(err, ErrRaiseCooldown) || cool.Wait != 30*time.Second {
+	if !errors.As(err, &cool) || !errors.Is(err, ErrRaiseCooldown) || cool.Wait != 0 {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRaiseCooldownUsesWaitField(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"error":true,"msg":"Подождите","wait":30}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	_, err := c.Raise(context.Background(), 7, []int64{1})
+	var cool *RaiseCooldownError
+	if !errors.As(err, &cool) || cool.Wait != 30*time.Second {
 		t.Fatalf("got %v", err)
 	}
 }

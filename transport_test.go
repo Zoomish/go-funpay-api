@@ -253,7 +253,34 @@ func TestDoRateLimitHonorsRetryAfter(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := sl.durations()
-	if len(got) != 1 || got[0] != 3*time.Second {
+	if len(got) != 1 || got[0] != 8*time.Second {
+		t.Fatalf("sleeps %v", got)
+	}
+}
+
+func TestDoRateLimitExtendsToRetryAfter(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Header().Set("Retry-After", "120")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	one := 1
+	c := testClient(t, srv, Options{MaxRetries: &one})
+	sl := &recordSleep{}
+	c.sleep = sl
+
+	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/", idempotent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := sl.durations()
+	if len(got) != 1 || got[0] != maxBackoff {
 		t.Fatalf("sleeps %v", got)
 	}
 }

@@ -17,7 +17,12 @@
 // затем возвращается [RateLimitedError] ([ErrRateLimited]).
 // Пустой csrf у методов, которым он нужен, — [ErrSession].
 // JSON-объект с полем error или errors при HTTP 200 — [APIError].
-// error со значением false ошибкой не считается. error со значением true берёт текст из msg.
+// error со значением false или пустая строка ошибкой не считается.
+// error со значением true берёт текст из msg. Объект, число и массив в error — тоже [APIError].
+// [Client.SaveOffer] отправляет только Offer.Fields и подставляет csrf из сессии.
+// [Client.Raise] смотрит поля url и wait. [Client.SendMessage] смотрит response.error;
+// флуд — [ErrMessageFlood], не [ErrRateLimited].
+// Отказ аргумента до сети — [ErrArgument].
 //
 // golden_key не попадает в текст ошибок.
 package funpay

@@ -10,6 +10,7 @@ import (
 
 // Refresh загружает userId и csrf-token с главной страницы.
 // Локаль клиента не меняется. Повтор этого запроса после ухода на логин не делается.
+// Если разбор страницы не удался, уже записанная пара csrf и userId остаётся.
 func (c *Client) Refresh(ctx context.Context) error {
 	_, _, body, _, err := c.do(ctx, request{
 		method:             http.MethodGet,

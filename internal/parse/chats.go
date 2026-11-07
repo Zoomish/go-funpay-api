@@ -34,7 +34,8 @@ func ParseBookmarks(fragment []byte) ([]Bookmark, error) {
 	var buf strings.Builder
 	sawList := false
 	for {
-		switch z.Next() {
+		tt := z.Next()
+		switch tt {
 		case htmlparser.ErrorToken:
 			if z.Err() != io.EOF {
 				return nil, fmt.Errorf("%w: html", errChat)
@@ -52,20 +53,22 @@ func ParseBookmarks(fragment []byte) ([]Bookmark, error) {
 			attrs := tagAttrs(z, hasAttr)
 			tag := string(name)
 			if item != nil {
-				itemDepth++
-				if field != "" {
-					fieldDepth++
-					continue
-				}
-				switch {
-				case tag == "div" && hasClass(attrs["class"], "contact-item-message"):
-					field = "text"
-					fieldDepth = 1
-					buf.Reset()
-				case tag == "div" && hasClass(attrs["class"], "media-user-name"):
-					field = "author"
-					fieldDepth = 1
-					buf.Reset()
+				if opensScope(tt, tag) {
+					itemDepth++
+					if field != "" {
+						fieldDepth++
+						continue
+					}
+					switch {
+					case tag == "div" && hasClass(attrs["class"], "contact-item-message"):
+						field = "text"
+						fieldDepth = 1
+						buf.Reset()
+					case tag == "div" && hasClass(attrs["class"], "media-user-name"):
+						field = "author"
+						fieldDepth = 1
+						buf.Reset()
+					}
 				}
 				continue
 			}

@@ -57,7 +57,8 @@ func scanHome(body []byte) (raw, username, badge string, err error) {
 	sawUser := false
 	sawBadge := false
 	for {
-		switch z.Next() {
+		tt := z.Next()
+		switch tt {
 		case htmlparser.ErrorToken:
 			if z.Err() != io.EOF {
 				return "", "", "", fmt.Errorf("%w: html", errHome)
@@ -85,7 +86,9 @@ func scanHome(body []byte) (raw, username, badge string, err error) {
 				}
 			}
 			if cur != "" {
-				depth++
+				if opensScope(tt, tag) {
+					depth++
+				}
 				continue
 			}
 			switch {
@@ -121,6 +124,19 @@ func tagAttrs(z *htmlparser.Tokenizer, hasAttr bool) map[string]string {
 		if !more {
 			return attrs
 		}
+	}
+}
+
+func opensScope(tt htmlparser.TokenType, tag string) bool {
+	return tt == htmlparser.StartTagToken && !voidElement(tag)
+}
+
+func voidElement(tag string) bool {
+	switch tag {
+	case "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr":
+		return true
+	default:
+		return false
 	}
 }
 

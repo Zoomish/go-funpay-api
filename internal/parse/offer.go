@@ -34,7 +34,6 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 		textareaName string
 		textareaBuf  strings.Builder
 		selectName   string
-		ignoreSelect bool
 		optionValue  string
 		optionPick   bool
 		optionBuf    strings.Builder
@@ -86,16 +85,9 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 				textareaName = attrs["name"]
 				textareaBuf.Reset()
 			case "select":
-				_, hiddenAttr := attrs["hidden"]
-				if hiddenAttr || hasClass(attrs["class"], "hidden") {
-					ignoreSelect = true
-					selectName = ""
-					break
-				}
-				ignoreSelect = false
 				selectName = attrs["name"]
 			case "option":
-				if ignoreSelect || selectName == "" {
+				if selectName == "" {
 					break
 				}
 				_, optionPick = attrs["selected"]
@@ -130,7 +122,6 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 				optionValue = ""
 			case "select":
 				selectName = ""
-				ignoreSelect = false
 			case "span":
 				inFeedback = false
 			case "form":

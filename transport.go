@@ -185,7 +185,7 @@ func (c *Client) backoff(attempt int, header http.Header) time.Duration {
 		}
 		delay = next
 	}
-	if ra := retryAfter(header); ra > 0 && ra < delay {
+	if ra := retryAfter(header); ra > delay {
 		delay = ra
 	}
 	if delay > maxBackoff {
@@ -259,8 +259,12 @@ func jsonAPIResult(status int, body []byte, secret string) error {
 	if err := json.Unmarshal(trim, &doc); err != nil {
 		return fmt.Errorf("%w: json", ErrParse)
 	}
-	if text, bad := actionProblem(doc.Error, doc.Msg); bad {
-		return &APIError{Status: status, Message: redact(secret, text)}
+	if code, text, bad := actionProblem(doc.Error, doc.Msg); bad {
+		return &APIError{
+			Status:  status,
+			Code:    redact(secret, code),
+			Message: redact(secret, text),
+		}
 	}
 	if code, text, bad := jsonProblem(doc.Errors); bad {
 		return &APIError{
@@ -272,30 +276,45 @@ func jsonAPIResult(status int, body []byte, secret string) error {
 	return nil
 }
 
-func actionProblem(raw json.RawMessage, msg string) (string, bool) {
+func actionProblem(raw json.RawMessage, msg string) (string, string, bool) {
 	val := bytes.TrimSpace(raw)
 	if len(val) == 0 || string(val) == "null" || string(val) == "false" {
-		return "", false
+		return "", "", false
 	}
 	fallback := strings.TrimSpace(msg)
 	var text string
 	if err := json.Unmarshal(val, &text); err == nil {
 		text = strings.TrimSpace(text)
 		if text == "" {
-			return "", false
+			return "", "", false
 		}
 		if fallback != "" {
-			return fallback, true
+			return "", fallback, true
 		}
-		return text, true
+		return "", text, true
 	}
 	if string(val) == "true" {
 		if fallback != "" {
-			return fallback, true
+			return "", fallback, true
 		}
-		return "true", true
+		return "", "true", true
 	}
-	return "", false
+	if code, message, ok := jsonProblem(val); ok {
+		if message == "" {
+			message = fallback
+		}
+		if message == "" {
+			message = code
+		}
+		return code, message, true
+	}
+	if len(val) > 0 && (val[0] == '{' || val[0] == '[' || val[0] == '-' || (val[0] >= '0' && val[0] <= '9')) {
+		if fallback != "" {
+			return "", fallback, true
+		}
+		return "", string(val), true
+	}
+	return "", "", false
 }
 
 func jsonProblem(raw json.RawMessage) (code, msg string, ok bool) {
