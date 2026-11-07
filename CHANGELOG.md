@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Короткий godoc пакета и README со ссылкой на pkg.go.dev.
+- Пример `ExampleNew` и сценарий запуска в `examples/seller`.
+- GitHub Release собирается из секции changelog для тега.
+
 ## 1.0.0
 
 Публичный клиент продавца funpay.com.

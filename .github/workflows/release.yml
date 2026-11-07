@@ -21,11 +21,15 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME#v}"
           awk -v ver="$tag" '
-            $0 ~ "^## " ver "( |$)" {found=1; next}
-            found && $0 ~ "^## " {exit}
-            found {print}
+            { sub(/\r$/, "") }
+            $0 == "## " ver { found=1; next }
+            found && $0 ~ /^## / { exit }
+            found { print }
           ' CHANGELOG.md > release-notes.md
-          test -s release-notes.md
+          if ! test -s release-notes.md; then
+            echo "CHANGELOG.md has no section ## ${tag}" >&2
+            exit 1
+          fi
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
