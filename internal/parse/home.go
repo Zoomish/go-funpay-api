@@ -72,6 +72,9 @@ func scanHome(body []byte) (raw, username, badge string, err error) {
 		case htmlparser.TextToken:
 			switch cur {
 			case "user":
+				if strings.TrimSpace(userBuf.String()) != "" {
+					break
+				}
 				userBuf.Write(z.Text())
 			case "badge":
 				badgeBuf.Write(z.Text())
@@ -92,7 +95,7 @@ func scanHome(body []byte) (raw, username, badge string, err error) {
 				continue
 			}
 			switch {
-			case tag == "div" && hasClass(attrs["class"], "user-link-name"):
+			case tag == "div" && hasClass(attrs["class"], "user-link-name") && strings.TrimSpace(userBuf.String()) == "":
 				cur = "user"
 				depth = 1
 				sawUser = true

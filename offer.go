@@ -72,9 +72,18 @@ func (c *Client) Offer(ctx context.Context, offerID int64) (Offer, error) {
 		Price:  Money{Minor: price.Minor, Currency: price.Currency},
 		Amount: amount,
 		Active: form.Fields["active"] == "on",
-		Title:  form.Fields["summary"],
+		Title:  offerTitle(form.Fields),
 		Fields: form.Fields,
 	}, nil
+}
+
+func offerTitle(fields map[string]string) string {
+	for _, name := range []string{"summary", "fields[summary][ru]", "fields[summary][en]"} {
+		if title := strings.TrimSpace(fields[name]); title != "" {
+			return title
+		}
+	}
+	return ""
 }
 
 // SaveOffer отправляет только Fields и подставляет csrf_token из сессии.

@@ -39,10 +39,13 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 		optionBuf    strings.Builder
 		inFeedback   bool
 		feedbackBuf  strings.Builder
+		currencyRaw  string
+		groups       []formGroup
 		sawForm      bool
 	)
 	for {
-		switch z.Next() {
+		tt := z.Next()
+		switch tt {
 		case htmlparser.ErrorToken:
 			if z.Err() != io.EOF {
 				return OfferForm{}, fmt.Errorf("%w: html", errOffer)
@@ -50,7 +53,7 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 			if !sawForm {
 				return OfferForm{}, fmt.Errorf("%w: form", errOffer)
 			}
-			currency, ok := currencySymbol(feedbackBuf.String())
+			currency, ok := currencySymbol(currencyRaw)
 			if !ok {
 				return OfferForm{}, fmt.Errorf("%w: currency", errOffer)
 			}
@@ -78,9 +81,18 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 				}
 				continue
 			}
+			if len(groups) > 0 && opensScope(tt, tag) {
+				groups[len(groups)-1].depth++
+			}
+			if tag == "div" && hasClass(attrs["class"], "form-group") {
+				groups = append(groups, formGroup{depth: 1})
+			}
 			switch tag {
 			case "input":
 				addInput(fields, attrs)
+				if attrs["name"] == "price" && len(groups) > 0 {
+					groups[len(groups)-1].price = true
+				}
 			case "textarea":
 				textareaName = attrs["name"]
 				textareaBuf.Reset()
@@ -123,12 +135,37 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 			case "select":
 				selectName = ""
 			case "span":
+				if inFeedback && currencyRaw == "" && inPriceGroup(groups) {
+					if text := strings.TrimSpace(feedbackBuf.String()); text != "" {
+						if _, ok := currencySymbol(text); ok {
+							currencyRaw = text
+						}
+					}
+				}
 				inFeedback = false
 			case "form":
 				inForm = false
 			}
+			if string(tname) != "form" && len(groups) > 0 {
+				groups[len(groups)-1].depth--
+				if groups[len(groups)-1].depth == 0 {
+					groups = groups[:len(groups)-1]
+					if len(groups) > 0 {
+						groups[len(groups)-1].depth--
+					}
+				}
+			}
 		}
 	}
+}
+
+type formGroup struct {
+	depth int
+	price bool
+}
+
+func inPriceGroup(groups []formGroup) bool {
+	return len(groups) > 0 && groups[len(groups)-1].price
 }
 
 func addInput(fields map[string]string, attrs map[string]string) {

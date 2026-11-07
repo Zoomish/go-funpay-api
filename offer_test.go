@@ -47,6 +47,30 @@ func TestOffer(t *testing.T) {
 	}
 }
 
+func TestOfferPriceCurrencySurvivesAmountSuffix(t *testing.T) {
+	t.Parallel()
+	const page = `<form class="form-offer-editor">` +
+		`<div class="form-group"><span class="form-control-feedback">$</span></div>` +
+		`<div class="form-group has-feedback"><input name="price" value="10.00"><span class="form-control-feedback">₽</span></div>` +
+		`<div class="form-group has-feedback"><input name="amount" value="2"><span class="form-control-feedback">шт.</span></div>` +
+		`<input name="fields[summary][ru]" value="Тест">` +
+		`<input type="checkbox" name="active" checked>` +
+		`</form>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	offer, err := c.Offer(context.Background(), 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offer.Title != "Тест" || offer.Amount != 2 || !offer.Active || offer.Price.Minor != 1000 || offer.Price.Currency != "RUB" {
+		t.Fatalf("%#v", offer)
+	}
+}
+
 func TestOfferParseErrors(t *testing.T) {
 	t.Parallel()
 	pages := []string{

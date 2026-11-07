@@ -30,6 +30,8 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 	fieldDepth := 0
 	var buf strings.Builder
 	sawFrame := false
+	sawShell := false
+	sawUser := false
 	for {
 		tt := z.Next()
 		switch tt {
@@ -38,6 +40,9 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 				return nil, fmt.Errorf("%w: html", errOrder)
 			}
 			if !sawFrame {
+				if sawShell && sawUser && len(items) == 0 {
+					return []TradeOrder{}, nil
+				}
 				return nil, fmt.Errorf("%w: list", errOrder)
 			}
 			return items, nil
@@ -72,6 +77,14 @@ func ParseTrade(body []byte) ([]TradeOrder, error) {
 					}
 				}
 				continue
+			}
+			if tag == "body" {
+				if _, ok := attrs["data-app-data"]; ok {
+					sawShell = true
+				}
+			}
+			if tag == "div" && hasClass(attrs["class"], "user-link-name") {
+				sawUser = true
 			}
 			if tag == "div" && hasClass(attrs["class"], "dyn-table") {
 				sawFrame = true

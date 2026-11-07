@@ -37,6 +37,14 @@ func TestParseTradeWithoutID(t *testing.T) {
 	if !errors.Is(err, errOrder) {
 		t.Fatalf("frame %v", err)
 	}
+	emptyPage, err := ParseTrade([]byte(`<html><body data-app-data="{}"><div class="user-link-name">Zoomish5</div><p>нет заказов</p></body></html>`))
+	if err != nil || len(emptyPage) != 0 {
+		t.Fatalf("empty page %#v %v", emptyPage, err)
+	}
+	_, err = ParseTrade([]byte(`<html><body data-app-data="{}"><p>login</p></body></html>`))
+	if !errors.Is(err, errOrder) {
+		t.Fatalf("guest %v", err)
+	}
 	empty, err := ParseTrade([]byte(`<div class="dyn-table"></div>`))
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty %#v %v", empty, err)
