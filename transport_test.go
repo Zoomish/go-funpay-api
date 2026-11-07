@@ -184,7 +184,7 @@ func TestDoRateLimitSleepsTwiceThenSucceeds(t *testing.T) {
 	sl := &recordSleep{}
 	c.sleep = sl
 
-	status, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/x"})
+	status, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/x", idempotent: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestDoRateLimitCapsBackoff(t *testing.T) {
 	sl := &recordSleep{}
 	c.sleep = sl
 
-	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/"})
+	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/", idempotent: true})
 	var rl *RateLimitedError
 	if !errors.As(err, &rl) || !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("got %v", err)
@@ -248,7 +248,7 @@ func TestDoRateLimitHonorsRetryAfter(t *testing.T) {
 	sl := &recordSleep{}
 	c.sleep = sl
 
-	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/"})
+	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/", idempotent: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestDoRateLimitMaxRetriesZero(t *testing.T) {
 	sl := &recordSleep{}
 	c.sleep = sl
 
-	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/"})
+	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodGet, path: "/", idempotent: true})
 	if !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("got %v", err)
 	}
@@ -297,9 +297,33 @@ func TestDoRateLimitCancel(t *testing.T) {
 		return ctx.Err()
 	})
 
-	_, _, _, _, err := c.do(ctx, request{method: http.MethodGet, path: "/"})
+	_, _, _, _, err := c.do(ctx, request{method: http.MethodGet, path: "/", idempotent: true})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDoRateLimitNonIdempotent(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	sl := &recordSleep{}
+	c.sleep = sl
+
+	_, _, _, _, err := c.do(context.Background(), request{method: http.MethodPost, path: "/orders"})
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("got %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+	if d := sl.durations(); len(d) != 0 {
+		t.Fatalf("sleeps %v", d)
 	}
 }
 

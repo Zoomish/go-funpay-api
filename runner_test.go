@@ -1,0 +1,280 @@
+package funpay
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func TestPollTwoTicks(t *testing.T) {
+	t.Parallel()
+	tick1 := readTestdata(t, "testdata/runner_tick1.json")
+	tick2 := readTestdata(t, "testdata/runner_tick2.json")
+	trade1 := readTestdata(t, "testdata/orders_trade.html")
+	trade2 := readTestdata(t, "testdata/orders_trade_next.html")
+	var runners [][]byte
+	var posts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/runner/":
+			if r.Method != http.MethodPost {
+				t.Errorf("method %s", r.Method)
+			}
+			if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+				t.Errorf("xhr %q", r.Header.Get("X-Requested-With"))
+			}
+			body, _ := io.ReadAll(r.Body)
+			form, err := url.ParseQuery(string(body))
+			if err != nil {
+				t.Errorf("form %v", err)
+			}
+			if form.Get("csrf_token") != "csrf-test" || form.Get("request") != "false" {
+				t.Errorf("form %v", form)
+			}
+			objects := form.Get("objects")
+			if !strings.Contains(objects, `"type":"chat_bookmarks"`) || !strings.Contains(objects, `"id":42`) {
+				t.Errorf("objects %s", objects)
+			}
+			if strings.Contains(r.URL.Path, "/en/") {
+				t.Errorf("locale prefix on runner %s", r.URL.Path)
+			}
+			n := posts.Add(1)
+			if n == 1 && (strings.Contains(objects, "bm1") || strings.Contains(objects, "oc1")) {
+				t.Errorf("first tag %s", objects)
+			}
+			if n == 2 && (!strings.Contains(objects, "bm1") || !strings.Contains(objects, "oc1")) {
+				t.Errorf("next tag %s", objects)
+			}
+			runners = append(runners, body)
+			if n == 1 {
+				_, _ = w.Write(tick1)
+				return
+			}
+			_, _ = w.Write(tick2)
+		case r.URL.Path == "/en/orders/trade":
+			if posts.Load() == 1 && len(runners) == 1 {
+				_, _ = w.Write(trade1)
+				return
+			}
+			_, _ = w.Write(trade2)
+		default:
+			t.Errorf("path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{Locale: LocaleEN})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+
+	events, err := runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events != nil {
+		t.Fatalf("baseline %#v", events)
+	}
+	events, err = runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("%#v", events)
+	}
+	var sawOrder, sawMessage bool
+	for _, event := range events {
+		switch event.Kind {
+		case EventNewOrder:
+			sawOrder = true
+			if event.Order == nil || event.Order.ID != "NEWID" || event.Order.Buyer != "buyer-two" || event.Order.Price.Minor != 5000 {
+				t.Fatalf("order %#v", event.Order)
+			}
+		case EventNewMessage:
+			sawMessage = true
+			if event.Message == nil || event.Message.ChatID != 10 || event.Message.MessageID != 101 || event.Message.Text != "next" || event.Message.Author != "Alice" {
+				t.Fatalf("message %#v", event.Message)
+			}
+		default:
+			t.Fatalf("kind %d", event.Kind)
+		}
+	}
+	if !sawOrder || !sawMessage {
+		t.Fatalf("%#v", events)
+	}
+	events, err = runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("third %#v", events)
+	}
+}
+
+func TestPollStatusChangeIsQuiet(t *testing.T) {
+	t.Parallel()
+	tick := readTestdata(t, "testdata/runner_tick1.json")
+	paid := readTestdata(t, "testdata/orders_trade.html")
+	closed := []byte(`<a class="tc-item" data-order="ABCD" href="/orders/ABCD/"><div class="tc-user">buyer</div><div class="tc-status">closed</div><div class="tc-price">100,00 ₽</div></a>`)
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/runner/" {
+			_, _ = w.Write(tick)
+			return
+		}
+		if n.Add(1) == 1 {
+			_, _ = w.Write(paid)
+			return
+		}
+		_, _ = w.Write(closed)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	if _, err := runner.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events, err := runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("%#v", events)
+	}
+}
+
+func TestPollRememberOutgoing(t *testing.T) {
+	t.Parallel()
+	tick1 := readTestdata(t, "testdata/runner_tick1.json")
+	tick2 := readTestdata(t, "testdata/runner_tick2.json")
+	trade := readTestdata(t, "testdata/orders_trade.html")
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/runner/" {
+			if n.Add(1) == 1 {
+				_, _ = w.Write(tick1)
+				return
+			}
+			_, _ = w.Write(tick2)
+			return
+		}
+		_, _ = w.Write(trade)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	if _, err := runner.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	runner.RememberOutgoing(10, 101)
+	events, err := runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("%#v", events)
+	}
+}
+
+func TestPollKeepsSnapshotAfterParseError(t *testing.T) {
+	t.Parallel()
+	tick1 := readTestdata(t, "testdata/runner_tick1.json")
+	trade := readTestdata(t, "testdata/orders_trade.html")
+	badChat := []byte(`{"objects":[{"type":"chat_bookmarks","tag":"bm1","data":{"html":"<div class='contact-list'><a class='contact-item'></a></div>"}},{"type":"orders_counters","tag":"oc1","data":{"seller":1}}]}`)
+	badOrder := []byte(`<a class="tc-item"><div class="tc-user">x</div></a>`)
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/runner/" {
+			if mode.Load() == 1 {
+				_, _ = w.Write(badChat)
+				return
+			}
+			_, _ = w.Write(tick1)
+			return
+		}
+		if mode.Load() == 2 {
+			_, _ = w.Write(badOrder)
+			return
+		}
+		_, _ = w.Write(trade)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	if events, err := runner.Poll(context.Background()); err != nil || events != nil {
+		t.Fatalf("base %v %#v", err, events)
+	}
+	mode.Store(1)
+	if _, err := runner.Poll(context.Background()); !errors.Is(err, ErrParse) {
+		t.Fatalf("chat %v", err)
+	}
+	mode.Store(0)
+	if events, err := runner.Poll(context.Background()); err != nil || len(events) != 0 {
+		t.Fatalf("kept chat %v %#v", err, events)
+	}
+	mode.Store(2)
+	if _, err := runner.Poll(context.Background()); !errors.Is(err, ErrParse) {
+		t.Fatalf("order %v", err)
+	}
+	mode.Store(0)
+	if events, err := runner.Poll(context.Background()); err != nil || len(events) != 0 {
+		t.Fatalf("kept order %v %#v", err, events)
+	}
+}
+
+func TestPollRequiresSession(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	hc := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		hits.Add(1)
+		return nil, errors.New("called")
+	})}
+	c, err := New(Options{GoldenKey: "k", UserAgent: "ua", HTTPClient: hc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = NewRunner(c).Poll(context.Background()); !errors.Is(err, ErrSession) {
+		t.Fatalf("got %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+}
+
+func TestPollAndRememberRace(t *testing.T) {
+	tick := readTestdata(t, "testdata/runner_tick1.json")
+	trade := readTestdata(t, "testdata/orders_trade.html")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/runner/" {
+			_, _ = w.Write(tick)
+			return
+		}
+		_, _ = w.Write(trade)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if _, err := runner.Poll(context.Background()); err != nil {
+			t.Errorf("poll: %v", err)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		runner.RememberOutgoing(10, 101)
+	}()
+	wg.Wait()
+}

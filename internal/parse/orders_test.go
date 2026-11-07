@@ -1,0 +1,36 @@
+package parse
+
+import (
+	"errors"
+	"os"
+	"testing"
+)
+
+func TestParseTrade(t *testing.T) {
+	body, err := os.ReadFile("../../testdata/orders_trade.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseTrade(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "ABCD" || got[0].Buyer != "buyer" || got[0].Status != "paid" || !got[0].HasPrice || got[0].Price.Minor != 10000 || got[0].Price.Currency != "RUB" {
+		t.Fatalf("%#v", got)
+	}
+}
+
+func TestParseTradeWithoutID(t *testing.T) {
+	t.Parallel()
+	_, err := ParseTrade([]byte(`<a class="tc-item"><div class="tc-user">x</div></a>`))
+	if !errors.Is(err, errOrder) {
+		t.Fatalf("got %v", err)
+	}
+	got, err := ParseTrade([]byte(`<a class="tc-item" href="/orders/ONLY/"><div class="tc-user">b</div></a>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "ONLY" || got[0].HasPrice {
+		t.Fatalf("%#v", got)
+	}
+}

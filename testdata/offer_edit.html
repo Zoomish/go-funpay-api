@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+
+<body>
+    <form class="form-offer-editor">
+        <input type="hidden" name="csrf_token" value="old-csrf">
+        <input type="hidden" name="offer_id" value="15">
+        <input type="text" name="price" value="1500.50">
+        <input type="text" name="amount" value="3">
+        <input type="checkbox" name="active" checked>
+        <input type="checkbox" name="auto">
+        <textarea name="summary">Sword</textarea>
+        <select name="server">
+            <option value="eu">EU</option>
+            <option value="ru" selected>RU</option>
+        </select>
+        <select name="secret" hidden>
+            <option value="x" selected>x</option>
+        </select>
+        <span class="form-control-feedback">₽</span>
+    </form>
+</body>
+
+</html>

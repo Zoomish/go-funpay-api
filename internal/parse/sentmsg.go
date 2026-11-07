@@ -1,0 +1,170 @@
+package parse
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	htmlparser "golang.org/x/net/html"
+)
+
+type Sent struct {
+	ID            int64
+	Text          string
+	ResponseError string
+	HasNode       bool
+	HasText       bool
+}
+
+func ParseSent(body []byte, chatID int64) (Sent, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return Sent{}, fmt.Errorf("%w: json", errChat)
+	}
+	var sent Sent
+	if raw, ok := top["response"]; ok && len(bytes.TrimSpace(raw)) > 0 && string(bytes.TrimSpace(raw)) != "null" {
+		msg, bad := responseError(raw)
+		if bad {
+			sent.ResponseError = msg
+			return sent, nil
+		}
+	}
+	var doc struct {
+		Objects []struct {
+			Type string          `json:"type"`
+			Data json.RawMessage `json:"data"`
+		} `json:"objects"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return Sent{}, fmt.Errorf("%w: json", errChat)
+	}
+	for _, obj := range doc.Objects {
+		if obj.Type != "chat_node" {
+			continue
+		}
+		id, html, ok, err := sentNode(obj.Data, chatID)
+		if err != nil {
+			return Sent{}, err
+		}
+		if !ok {
+			continue
+		}
+		sent.HasNode = true
+		sent.ID = id
+		text, found := chatMsgText(html)
+		sent.HasText = found
+		sent.Text = text
+		if id <= 0 || !found {
+			return sent, fmt.Errorf("%w: message", errChat)
+		}
+		return sent, nil
+	}
+	return sent, nil
+}
+
+func responseError(raw json.RawMessage) (string, bool) {
+	var resp struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", false
+	}
+	val := bytes.TrimSpace(resp.Error)
+	if len(val) == 0 || string(val) == "null" || string(val) == "false" {
+		return "", false
+	}
+	var text string
+	if err := json.Unmarshal(val, &text); err == nil {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return "", false
+		}
+		return text, true
+	}
+	if string(val) == "true" {
+		return "true", true
+	}
+	return strings.TrimSpace(string(val)), true
+}
+
+func sentNode(raw json.RawMessage, chatID int64) (int64, string, bool, error) {
+	var data struct {
+		Node struct {
+			ID json.RawMessage `json:"id"`
+		} `json:"node"`
+		Messages []struct {
+			ID   json.RawMessage `json:"id"`
+			HTML string          `json:"html"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return 0, "", false, fmt.Errorf("%w: node", errChat)
+	}
+	nodeID, err := jsonInt(data.Node.ID)
+	if err != nil || nodeID != chatID {
+		return 0, "", false, nil
+	}
+	if len(data.Messages) == 0 {
+		return 0, "", true, fmt.Errorf("%w: messages", errChat)
+	}
+	last := data.Messages[len(data.Messages)-1]
+	id, err := jsonInt(last.ID)
+	if err != nil {
+		return 0, "", true, fmt.Errorf("%w: id", errChat)
+	}
+	return id, last.HTML, true, nil
+}
+
+func jsonInt(raw json.RawMessage) (int64, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, fmt.Errorf("%w: id", errChat)
+	}
+	if raw[0] == '"' {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return 0, err
+		}
+		return strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	}
+	return strconv.ParseInt(string(raw), 10, 64)
+}
+
+func chatMsgText(fragment string) (string, bool) {
+	z := htmlparser.NewTokenizer(strings.NewReader(fragment))
+	var buf strings.Builder
+	depth := 0
+	found := false
+	for {
+		switch z.Next() {
+		case htmlparser.ErrorToken:
+			if z.Err() != io.EOF || !found {
+				return "", false
+			}
+			return strings.TrimSpace(buf.String()), true
+		case htmlparser.TextToken:
+			if depth > 0 {
+				buf.Write(z.Text())
+			}
+		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken:
+			name, hasAttr := z.TagName()
+			attrs := tagAttrs(z, hasAttr)
+			if depth > 0 {
+				depth++
+				continue
+			}
+			if string(name) == "div" && hasClass(attrs["class"], "chat-msg-text") {
+				found = true
+				depth = 1
+			}
+		case htmlparser.EndTagToken:
+			if depth == 0 {
+				continue
+			}
+			depth--
+		}
+	}
+}

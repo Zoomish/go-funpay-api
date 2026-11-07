@@ -1,0 +1,274 @@
+package funpay
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestOffer(t *testing.T) {
+	t.Parallel()
+	body := readTestdata(t, "testdata/offer_edit.html")
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Path + "?" + r.URL.RawQuery
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{Locale: LocaleEN})
+	c.setSession("csrf-test", 42)
+	offer, err := c.Offer(context.Background(), 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offer.ID != 15 || offer.Amount != 3 || !offer.Active || offer.Title != "Sword" {
+		t.Fatalf("%#v", offer)
+	}
+	if offer.Price.Minor != 150050 || offer.Price.Currency != "RUB" {
+		t.Fatalf("price %#v", offer.Price)
+	}
+	if offer.Fields["csrf_token"] != "old-csrf" || offer.Fields["price"] != "1500.50" || offer.Fields["server"] != "ru" || offer.Fields["active"] != "on" {
+		t.Fatalf("fields %#v", offer.Fields)
+	}
+	if _, ok := offer.Fields["auto"]; ok {
+		t.Fatalf("unchecked checkbox %#v", offer.Fields)
+	}
+	if _, ok := offer.Fields["secret"]; ok {
+		t.Fatalf("hidden select %#v", offer.Fields)
+	}
+	if got != "/en/lots/offerEdit?offer=15" {
+		t.Fatalf("path %s", got)
+	}
+}
+
+func TestOfferParseErrors(t *testing.T) {
+	t.Parallel()
+	pages := []string{
+		`<html><body>no form</body></html>`,
+		`<form class="form-offer-editor"><input name="amount" value="1"><span class="form-control-feedback">₽</span></form>`,
+	}
+	for _, page := range pages {
+		t.Run(page, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, page)
+			}))
+			t.Cleanup(srv.Close)
+			c := testClient(t, srv, Options{})
+			c.setSession("csrf-test", 42)
+			if _, err := c.Offer(context.Background(), 15); !errors.Is(err, ErrParse) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestSaveOffer(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+			t.Errorf("xhr %q", r.Header.Get("X-Requested-With"))
+		}
+		body, _ := io.ReadAll(r.Body)
+		form, err := url.ParseQuery(string(body))
+		if err != nil {
+			t.Errorf("form %v", err)
+		}
+		if form.Get("csrf_token") != "csrf-test" || form.Get("price") != "1500.50" {
+			t.Errorf("form %v", form)
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	fields := map[string]string{"csrf_token": "old-csrf", "price": "1500.50", "offer_id": "15"}
+	err := c.SaveOffer(context.Background(), Offer{Price: Money{Minor: 1, Currency: "RUB"}, Fields: fields})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fields["csrf_token"] != "old-csrf" {
+		t.Fatalf("mutated %#v", fields)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+}
+
+func TestSaveOfferJSON(t *testing.T) {
+	t.Parallel()
+	pages := []struct {
+		body    string
+		wantErr bool
+	}{
+		{body: `{}`},
+		{body: `{"errors":{"price":"bad"}}`, wantErr: true},
+		{body: `not-json`, wantErr: true},
+	}
+	for _, page := range pages {
+		t.Run(page.body, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.WriteString(w, page.body)
+			}))
+			t.Cleanup(srv.Close)
+			c := testClient(t, srv, Options{})
+			c.setSession("csrf-test", 42)
+			err := c.SaveOffer(context.Background(), Offer{Fields: map[string]string{"price": "1"}})
+			if page.wantErr {
+				if err == nil {
+					t.Fatal("expected error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSaveOfferNoRetry(t *testing.T) {
+	t.Parallel()
+	var posts atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /lots/offerSave", func(w http.ResponseWriter, r *http.Request) {
+		posts.Add(1)
+		http.Redirect(w, r, "/account/login", http.StatusFound)
+	})
+	mux.HandleFunc("GET /account/login", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	err := c.SaveOffer(context.Background(), Offer{Fields: map[string]string{"price": "1"}})
+	if !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("got %v", err)
+	}
+	if posts.Load() != 1 {
+		t.Fatalf("posts %d", posts.Load())
+	}
+
+	var hits atomic.Int32
+	limited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(limited.Close)
+	limitedClient := testClient(t, limited, Options{})
+	limitedClient.setSession("csrf-test", 42)
+	sl := &recordSleep{}
+	limitedClient.sleep = sl
+	err = limitedClient.SaveOffer(context.Background(), Offer{Fields: map[string]string{"price": "1"}})
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("got %v", err)
+	}
+	if hits.Load() != 1 || len(sl.durations()) != 0 {
+		t.Fatalf("hits %d sleeps %v", hits.Load(), sl.durations())
+	}
+}
+
+func TestRaise(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Header.Get("X-Requested-With") != "XMLHttpRequest" {
+			t.Errorf("xhr %q", r.Header.Get("X-Requested-With"))
+		}
+		body, _ := io.ReadAll(r.Body)
+		form, err := url.ParseQuery(string(body))
+		if err != nil {
+			t.Errorf("form %v", err)
+		}
+		if form.Get("game_id") != "7" || form.Get("node_id") != "1" || form.Get("csrf_token") != "csrf-test" {
+			t.Errorf("form %v", form)
+		}
+		if len(form["node_ids[]"]) != 2 || form["node_ids[]"][0] != "1" || form["node_ids[]"][1] != "2" {
+			t.Errorf("nodes %v", form["node_ids[]"])
+		}
+		_, _ = io.WriteString(w, `{"wait":120}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	got, err := c.Raise(context.Background(), 7, []int64{1, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NextWait != 120*time.Second {
+		t.Fatalf("wait %s", got.NextWait)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+}
+
+func TestRaiseCooldown(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"error":true,"msg":"Подождите 30 секунд"}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	_, err := c.Raise(context.Background(), 7, []int64{1})
+	var cool *RaiseCooldownError
+	if !errors.As(err, &cool) || !errors.Is(err, ErrRaiseCooldown) || cool.Wait != 30*time.Second {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRaiseIncomplete(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{"url":"https://funpay.com/lots/raise"}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	_, err := c.Raise(context.Background(), 7, []int64{1})
+	if !errors.Is(err, ErrRaiseIncomplete) {
+		t.Fatalf("got %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+}
+
+func TestOfferIDsDoNotConnect(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	hc := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		hits.Add(1)
+		return nil, errors.New("called")
+	})}
+	c, err := New(Options{GoldenKey: "k", UserAgent: "ua", HTTPClient: hc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Offer(context.Background(), 0); err == nil {
+		t.Fatal("offer id")
+	}
+	if _, err = c.Raise(context.Background(), 0, []int64{1}); err == nil {
+		t.Fatal("game id")
+	}
+	if _, err = c.Raise(context.Background(), 7, nil); err == nil {
+		t.Fatal("nodes")
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+}

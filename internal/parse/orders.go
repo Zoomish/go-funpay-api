@@ -1,0 +1,137 @@
+package parse
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"strings"
+
+	htmlparser "golang.org/x/net/html"
+)
+
+var errOrder = errors.New("order")
+
+type TradeOrder struct {
+	ID       string
+	Buyer    string
+	Status   string
+	Price    Sum
+	HasPrice bool
+}
+
+func ParseTrade(body []byte) ([]TradeOrder, error) {
+	z := htmlparser.NewTokenizer(bytes.NewReader(body))
+	var items []TradeOrder
+	var item *TradeOrder
+	itemDepth := 0
+	field := ""
+	fieldDepth := 0
+	var buf strings.Builder
+	for {
+		switch z.Next() {
+		case htmlparser.ErrorToken:
+			if z.Err() != io.EOF {
+				return nil, fmt.Errorf("%w: html", errOrder)
+			}
+			return items, nil
+		case htmlparser.TextToken:
+			if field != "" {
+				buf.Write(z.Text())
+			}
+		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken:
+			name, hasAttr := z.TagName()
+			attrs := tagAttrs(z, hasAttr)
+			tag := string(name)
+			if item != nil {
+				itemDepth++
+				if field != "" {
+					fieldDepth++
+					continue
+				}
+				if tag == "div" {
+					switch {
+					case hasClass(attrs["class"], "tc-user"):
+						field = "buyer"
+					case hasClass(attrs["class"], "tc-status"):
+						field = "status"
+					case hasClass(attrs["class"], "tc-price"):
+						field = "price"
+					default:
+						continue
+					}
+					fieldDepth = 1
+					buf.Reset()
+				}
+				continue
+			}
+			if tag == "a" && hasClass(attrs["class"], "tc-item") {
+				id := tradeID(attrs)
+				if id == "" {
+					return nil, fmt.Errorf("%w: id", errOrder)
+				}
+				item = &TradeOrder{ID: id}
+				itemDepth = 1
+			}
+		case htmlparser.EndTagToken:
+			if item == nil {
+				continue
+			}
+			if field != "" {
+				fieldDepth--
+				if fieldDepth == 0 {
+					text := strings.TrimSpace(buf.String())
+					switch field {
+					case "buyer":
+						item.Buyer = text
+					case "status":
+						item.Status = text
+					case "price":
+						if text != "" {
+							sum, err := ParseDisplay(text)
+							if err != nil {
+								return nil, err
+							}
+							item.Price = sum
+							item.HasPrice = true
+						}
+					}
+					field = ""
+					buf.Reset()
+				}
+			}
+			itemDepth--
+			if itemDepth == 0 {
+				items = append(items, *item)
+				item = nil
+			}
+		}
+	}
+}
+
+func tradeID(attrs map[string]string) string {
+	if id := strings.TrimSpace(strings.TrimPrefix(attrs["data-order"], "#")); id != "" {
+		return id
+	}
+	href := strings.TrimSpace(attrs["href"])
+	if href == "" {
+		return ""
+	}
+	u, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+	if id := strings.TrimSpace(u.Query().Get("id")); id != "" {
+		return strings.TrimPrefix(id, "#")
+	}
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(parts) == 0 {
+		return ""
+	}
+	last := parts[len(parts)-1]
+	if last == "" || last == "orders" {
+		return ""
+	}
+	return last
+}

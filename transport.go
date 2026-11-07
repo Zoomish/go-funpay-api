@@ -16,13 +16,14 @@ import (
 )
 
 type request struct {
-	method     string
-	path       string
-	query      url.Values
-	header     http.Header
-	body       []byte
-	idempotent bool
-	expectJSON bool
+	method             string
+	path               string
+	query              url.Values
+	header             http.Header
+	body               []byte
+	idempotent         bool
+	expectJSON         bool
+	skipSessionRefresh bool
 }
 
 func (c *Client) resolve(path string, query url.Values) *url.URL {
@@ -57,7 +58,11 @@ func localePrefix(locale Locale, path string) bool {
 }
 
 func (c *Client) do(ctx context.Context, r request) (int, http.Header, []byte, *url.URL, error) {
-	attempts := c.maxRetries + 1
+	attempts := 1
+	if r.idempotent {
+		attempts = c.maxRetries + 1
+	}
+	refreshed := false
 	var (
 		status int
 		header http.Header
@@ -71,14 +76,22 @@ func (c *Client) do(ctx context.Context, r request) (int, http.Header, []byte, *
 			return status, header, body, final, err
 		}
 		if loginURL(final) {
-			return status, header, body, final, ErrUnauthenticated
+			if !r.idempotent || r.skipSessionRefresh || refreshed {
+				return status, header, body, final, ErrUnauthenticated
+			}
+			if err = c.Refresh(ctx); err != nil {
+				return status, header, body, final, err
+			}
+			refreshed = true
+			try--
+			continue
 		}
 		if status == http.StatusForbidden {
 			return status, header, body, final, ErrForbidden
 		}
 		if status == http.StatusTooManyRequests {
 			delay := c.backoff(try, header)
-			if try+1 >= attempts {
+			if !r.idempotent || try+1 >= attempts {
 				return status, header, body, final, &RateLimitedError{RetryAfter: delay}
 			}
 			if err = c.sleep.Sleep(ctx, delay); err != nil {

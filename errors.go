@@ -17,6 +17,12 @@ var (
 	ErrRateLimited     = errors.New("funpay: rate limited")
 	ErrParse           = errors.New("funpay: parse")
 	ErrBodyTooLarge    = errors.New("funpay: response body exceeds 8MiB")
+
+	// ErrSession — csrf ещё не загружен через [Refresh].
+	ErrSession = errors.New("funpay: session is not loaded")
+
+	ErrRaiseCooldown   = errors.New("funpay: raise cooldown")
+	ErrRaiseIncomplete = errors.New("funpay: raise incomplete")
 )
 
 // RateLimitedError возвращается, когда повтор после 429 исчерпан или отключён.
@@ -71,4 +77,20 @@ func (e *StatusError) Is(target error) bool {
 		return false
 	}
 	return e.Status == t.Status
+}
+
+// RaiseCooldownError — лот поднять рано. Unwrap даёт [ErrRaiseCooldown].
+type RaiseCooldownError struct {
+	Wait time.Duration
+}
+
+func (e *RaiseCooldownError) Error() string {
+	if e == nil {
+		return ErrRaiseCooldown.Error()
+	}
+	return fmt.Sprintf("funpay: raise cooldown %s", e.Wait)
+}
+
+func (e *RaiseCooldownError) Unwrap() error {
+	return ErrRaiseCooldown
 }
