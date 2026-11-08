@@ -9,7 +9,7 @@
 
 Это не платёжный сервис с funpay.readme.io, не бот и не автовыдача. Один `Client` — один `golden_key`.
 
-Нужен Go 1.26. Сигнатуры и ошибки методов — на [pkg.go.dev](https://pkg.go.dev/github.com/Zoomish/go-funpay-api).
+Нужен Go 1.25. Сигнатуры и ошибки методов — на [pkg.go.dev](https://pkg.go.dev/github.com/Zoomish/go-funpay-api).
 
 ## Установка
 

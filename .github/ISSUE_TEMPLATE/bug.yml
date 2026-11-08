@@ -19,7 +19,7 @@ body:
     id: go
     attributes:
       label: Версия Go
-      placeholder: go1.26.0
+      placeholder: go1.25.0
     validations:
       required: true
   - type: dropdown
