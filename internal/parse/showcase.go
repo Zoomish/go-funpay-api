@@ -23,6 +23,9 @@ type PublicOffer struct {
 	ID     int64
 	Seller string
 	Online bool
+	Auto   bool
+	Title  string
+	Traits map[string]string
 	Amount int64
 	Price  Sum
 }
@@ -68,6 +71,9 @@ func ParseCatalog(body []byte) ([]PublicOffer, error) {
 			ID:     card.id,
 			Seller: card.seller,
 			Online: card.online,
+			Auto:   card.auto,
+			Title:  card.title,
+			Traits: card.traits,
 			Amount: card.amount,
 			Price:  card.price,
 		})
@@ -83,6 +89,8 @@ type offerCard struct {
 	price     Sum
 	active    bool
 	online    bool
+	auto      bool
+	traits    map[string]string
 	dataS     string
 	sawAmount bool
 	sawPrice  bool
@@ -95,6 +103,9 @@ func walkOffers(body []byte, public bool) (cards []offerCard, sawFrame, sawShell
 	field := ""
 	fieldDepth := 0
 	var buf strings.Builder
+	inHeader := false
+	headerDepth := 0
+	sawAmountColumn := false
 	for {
 		tt := z.Next()
 		switch tt {
@@ -147,6 +158,20 @@ func walkOffers(body []byte, public bool) (cards []offerCard, sawFrame, sawShell
 			if tag == "div" && hasClass(attrs["class"], "user-link-name") {
 				sawUser = true
 			}
+			openedHeader := inHeader
+			if tag == "div" && hasClass(attrs["class"], "tc-header") {
+				inHeader = true
+			}
+			if inHeader && opensScope(tt, tag) {
+				if openedHeader {
+					headerDepth++
+				} else {
+					headerDepth = 1
+				}
+			}
+			if inHeader && tag == "div" && hasClass(attrs["class"], "tc-amount") {
+				sawAmountColumn = true
+			}
 			if tag == "div" && hasClass(attrs["class"], "showcase-table") {
 				sawFrame = true
 			}
@@ -159,10 +184,18 @@ func walkOffers(body []byte, public bool) (cards []offerCard, sawFrame, sawShell
 					id:     id,
 					active: !hasClass(attrs["class"], "warning"),
 					online: attrs["data-online"] == "1",
+					auto:   attrs["data-auto"] == "1",
+					traits: cardTraits(attrs),
 				}
 				itemDepth = 1
 			}
 		case htmlparser.EndTagToken:
+			if inHeader {
+				headerDepth--
+				if headerDepth == 0 {
+					inHeader = false
+				}
+			}
 			if card == nil {
 				continue
 			}
@@ -196,7 +229,7 @@ func walkOffers(body []byte, public bool) (cards []offerCard, sawFrame, sawShell
 			}
 			itemDepth--
 			if itemDepth == 0 {
-				if !card.sawAmount {
+				if !card.sawAmount && sawAmountColumn {
 					return nil, false, false, false, fmt.Errorf("%w: amount", errPage)
 				}
 				if !card.sawPrice || card.price.Currency == "" {
@@ -210,6 +243,21 @@ func walkOffers(body []byte, public bool) (cards []offerCard, sawFrame, sawShell
 			}
 		}
 	}
+}
+
+func cardTraits(attrs map[string]string) map[string]string {
+	var traits map[string]string
+	for key, value := range attrs {
+		name, ok := strings.CutPrefix(key, "data-f-")
+		if !ok || name == "" {
+			continue
+		}
+		if traits == nil {
+			traits = map[string]string{}
+		}
+		traits[name] = strings.TrimSpace(value)
+	}
+	return traits
 }
 
 func cardPrice(text, dataS string, requireData bool) (Sum, error) {

@@ -24,10 +24,14 @@ type Node struct {
 }
 
 // PublicOffer — чужое предложение. Price — цена покупателя, лишние доли округляются до сотых.
+// Auto — автодоставка площадки. Traits — значения фильтров data-f-*. Title — текст описания.
 type PublicOffer struct {
 	ID     int64
 	Seller string
 	Online bool
+	Auto   bool
+	Title  string
+	Traits map[string]string
 	Amount int64
 	Price  Money
 }
@@ -89,6 +93,9 @@ func (c *Client) Catalog(ctx context.Context, node Node) ([]PublicOffer, error) 
 			ID:     row.ID,
 			Seller: row.Seller,
 			Online: row.Online,
+			Auto:   row.Auto,
+			Title:  row.Title,
+			Traits: row.Traits,
 			Amount: row.Amount,
 			Price:  Money{Minor: row.Price.Minor, Currency: row.Price.Currency},
 		})

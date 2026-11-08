@@ -45,7 +45,8 @@ func TestParseMyOffers(t *testing.T) {
 func TestParseCatalog(t *testing.T) {
 	t.Parallel()
 	const page = `<div class="tc showcase-table">
-<a class="tc-item" data-offer="70569034" data-online="1" href="https://funpay.com/lots/offer?id=70569034">
+<a class="tc-item" data-offer="70569034" data-online="1" data-auto="1" data-f-platform="pc" href="https://funpay.com/lots/offer?id=70569034">
+<div class="tc-desc-text">guide</div>
 <div class="media-user-name"><a href="/users/1/">Seller</a></div>
 <div class="media-user-status">онлайн</div>
 <div class="tc-amount">2</div>
@@ -61,8 +62,15 @@ func TestParseCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || !got[0].Online || got[0].Seller != "Seller" || got[0].Price.Minor != 1191446 || got[0].Amount != 2 || got[1].Online || got[1].Price.Currency != "USD" || got[1].Price.Minor != 1000 {
+	if len(got) != 2 || !got[0].Online || !got[0].Auto || got[0].Title != "guide" || got[0].Traits["platform"] != "pc" || got[0].Seller != "Seller" || got[0].Price.Minor != 1191446 || got[0].Amount != 2 || got[1].Online || got[1].Auto || got[1].Price.Currency != "USD" || got[1].Price.Minor != 1000 {
 		t.Fatalf("%#v", got)
+	}
+	plain, err := ParseCatalog([]byte(`<div class="showcase-table"><div class="tc-header"><div class="tc-desc">Описание</div><div class="tc-price">Цена</div></div><a class="tc-item" data-offer="9" data-online="1" data-auto="1"><div class="tc-desc-text">guide</div><div class="media-user-name">A</div><div class="tc-price" data-s="1.16"><div>1.16 <span class="unit">₽</span></div></div></a></div>`))
+	if err != nil || len(plain) != 1 || plain[0].Amount != 0 || !plain[0].Auto || plain[0].Price.Minor != 116 {
+		t.Fatalf("no amount column %#v %v", plain, err)
+	}
+	if _, err = ParseCatalog([]byte(`<div class="showcase-table"><div class="tc-header"><div class="tc-amount">Наличие</div></div><a class="tc-item" data-offer="1"><div class="media-user-name">A</div><div class="tc-price" data-s="10"><div>10 ₽</div></div></a></div>`)); !errors.Is(err, errPage) {
+		t.Fatalf("missing amount %v", err)
 	}
 	if _, err = ParseCatalog([]byte(`<div class="showcase-table"><a class="tc-item" data-offer="1"><div class="media-user-name">A</div><div class="tc-amount">1</div><div class="tc-price"><div>10 ₽</div></div></a></div>`)); !errors.Is(err, errPage) {
 		t.Fatalf("data-s %v", err)
