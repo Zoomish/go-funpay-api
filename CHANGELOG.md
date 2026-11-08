@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.1
+
+- Improve docs
+
 ## 1.4.0
 
 - `Games` одним запросом главной возвращает игру и разделы в `Game.Nodes`. `Catalog` принимает `Node`: `Chips` выбирает `/chips/` или `/lots/`. Цена в `PublicOffer` — для покупателя, из `data-s`; лишние знаки округляются до сотых. Пустой `data-s` — `ErrParse`.
