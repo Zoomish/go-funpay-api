@@ -20,6 +20,13 @@ func TestOrderForms(t *testing.T) {
 	if err != nil || !strings.Contains(action, "orders/complete") || fields["csrf_token"] != "page" || fields["id"] != "BV3UAHKV" {
 		t.Fatalf("%v %s %#v", err, action, fields)
 	}
+	due, available, err := ConfirmationPay([]byte(`<span class="js-balance-total">0.50</span><span class="js-balance-unit">₽</span><span class="js-payment-sum">1.22</span><span class="js-payment-unit">₽</span>`))
+	if err != nil || due.Minor != 122 || due.Currency != "RUB" || available.Minor != 50 || available.Currency != "RUB" {
+		t.Fatalf("%v %#v %#v", err, due, available)
+	}
+	if _, _, err = ConfirmationPay([]byte(`<p>нет</p>`)); !errors.Is(err, errPage) {
+		t.Fatalf("pay %v", err)
+	}
 	if _, _, err = PayForm([]byte(`<p>нет</p>`)); !errors.Is(err, errPage) {
 		t.Fatalf("%v", err)
 	}

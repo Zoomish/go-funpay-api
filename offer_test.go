@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -319,5 +320,91 @@ func TestOfferIDsDoNotConnect(t *testing.T) {
 	}
 	if hits.Load() != 0 {
 		t.Fatalf("hits %d", hits.Load())
+	}
+}
+
+func TestDeleteOffer(t *testing.T) {
+	t.Parallel()
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+		_, _ = io.WriteString(w, `{"error":false}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf", 7)
+	offer := Offer{Fields: map[string]string{"offer_id": "15", "price": "1"}}
+	if err := c.DeleteOffer(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if offer.Fields["deleted"] != "" || !strings.Contains(body, "deleted=1") || !strings.Contains(body, "offer_id=15") {
+		t.Fatalf("body %s fields %#v", body, offer.Fields)
+	}
+}
+
+func TestNewOfferEmptyPrice(t *testing.T) {
+	t.Parallel()
+	const page = `<form class="form-offer-editor"><div class="form-group has-feedback"><input name="price" value=""><span class="form-control-feedback">₽</span></div><div class="form-group has-feedback"><input name="amount" value=""><span class="form-control-feedback">шт.</span></div><input name="node_id" value="927"><input type="checkbox" name="active" checked></form>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("node") != "927" {
+			t.Errorf("node %s", r.URL.RawQuery)
+		}
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf", 7)
+	offer, err := c.NewOffer(context.Background(), 927)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offer.ID != 0 || offer.Price.Minor != 0 || offer.Price.Currency != "RUB" || offer.Amount != 0 || !offer.Active || offer.Fields["price"] != "" || offer.Fields["node_id"] != "927" {
+		t.Fatalf("%#v", offer)
+	}
+}
+
+func TestNewOfferNode(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `<form class="form-offer-editor"><div class="form-group has-feedback"><input name="price" value="1"><span class="form-control-feedback">₽</span></div><input name="node_id" value="927"></form>`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf", 7)
+	offer, err := c.NewOffer(context.Background(), 927)
+	if err != nil || offer.Fields["node_id"] != "927" {
+		t.Fatalf("new %v %#v", err, offer)
+	}
+}
+
+func TestBuyerPricesNotSaved(t *testing.T) {
+	t.Parallel()
+	const page = `<form class="form-offer-editor"><div class="form-group"><input name="offer_id" value="5"><input name="price" value="10"><span class="form-control-feedback">₽</span></div><input name="amount" value="1"><input name="active" type="checkbox" checked><table class="table-buyers-prices"><tr><td>Карта</td><td>11.46 ₽</td></tr></table></form>`
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, page)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+		_, _ = io.WriteString(w, `{"error":null}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf", 7)
+	offer, err := c.Offer(context.Background(), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(offer.BuyerPrices) != 1 || offer.BuyerPrices[0].Method != "Карта" || offer.BuyerPrices[0].Amount.Minor != 1146 {
+		t.Fatalf("%#v", offer.BuyerPrices)
+	}
+	if err = c.SaveOffer(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body, "Карта") || strings.Contains(body, "11.46") {
+		t.Fatalf("body %s", body)
 	}
 }

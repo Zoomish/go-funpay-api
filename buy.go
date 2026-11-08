@@ -17,7 +17,8 @@ import (
 // Читает форму лота, открывает подтверждение и отправляет оплату.
 // Возвращает id заказа из формы ответа.
 // Успех — JSON без error и без непустого errors, в котором есть эта форма.
-// JSON без id и страница без текста alert-danger — [ErrParse].
+// Доплата на странице подтверждения — [ErrInsufficientBalance]. Заказ при этом не создаётся.
+// JSON без id и страница без текста alert-danger и без суммы доплаты — [ErrParse].
 // Текст alert-danger — [APIError].
 // offerID <= 0, amount <= 0 или пустой method — [ErrArgument].
 func (c *Client) Buy(ctx context.Context, offerID, amount int64, method, player string) (string, error) {
@@ -77,6 +78,16 @@ func (c *Client) Buy(ctx context.Context, offerID, amount int64, method, player 
 	payAction, payFields, err := parse.PayForm(body)
 	if err != nil {
 		return "", c.parseErr(err)
+	}
+	due, available, err := parse.ConfirmationPay(body)
+	if err != nil {
+		return "", c.parseErr(err)
+	}
+	if due.Minor > 0 {
+		return "", &InsufficientBalanceError{
+			Available: Money{Minor: available.Minor, Currency: available.Currency},
+			Due:       Money{Minor: due.Minor, Currency: due.Currency},
+		}
 	}
 	if player != "" {
 		payFields["player"] = player

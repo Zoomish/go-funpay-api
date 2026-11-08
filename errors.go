@@ -40,6 +40,9 @@ var (
 	ErrRaiseCooldown = errors.New("funpay: raise cooldown")
 	// ErrRaiseIncomplete — в ответе подъёма есть url, запрос не завершён.
 	ErrRaiseIncomplete = errors.New("funpay: raise incomplete")
+
+	// ErrInsufficientBalance — на странице подтверждения доплата больше нуля.
+	ErrInsufficientBalance = errors.New("funpay: insufficient balance")
 )
 
 // RateLimitedError возвращается, когда повтор после 429 исчерпан или отключён.
@@ -112,4 +115,22 @@ func (e *RaiseCooldownError) Error() string {
 
 func (e *RaiseCooldownError) Unwrap() error {
 	return ErrRaiseCooldown
+}
+
+// InsufficientBalanceError — баланса не хватает на заказ. Unwrap даёт [ErrInsufficientBalance].
+// Available — остаток на странице подтверждения, Due — доплата.
+type InsufficientBalanceError struct {
+	Available Money
+	Due       Money
+}
+
+func (e *InsufficientBalanceError) Error() string {
+	if e == nil {
+		return ErrInsufficientBalance.Error()
+	}
+	return fmt.Sprintf("funpay: insufficient balance %d %s, due %d %s", e.Available.Minor, e.Available.Currency, e.Due.Minor, e.Due.Currency)
+}
+
+func (e *InsufficientBalanceError) Unwrap() error {
+	return ErrInsufficientBalance
 }

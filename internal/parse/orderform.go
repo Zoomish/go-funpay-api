@@ -39,6 +39,87 @@ func FormAction(body []byte) (string, error) {
 	return action, err
 }
 
+func ConfirmationPay(body []byte) (due, available Sum, err error) {
+	z := htmlparser.NewTokenizer(bytes.NewReader(body))
+	var field string
+	var buf strings.Builder
+	depth := 0
+	var dueText, dueUnit, availText, availUnit string
+	sawDue, sawAvail := false, false
+	for {
+		tt := z.Next()
+		switch tt {
+		case htmlparser.ErrorToken:
+			if z.Err() != io.EOF || depth > 0 {
+				return Sum{}, Sum{}, fmt.Errorf("%w: html", errPage)
+			}
+			if !sawDue || !sawAvail || dueUnit == "" || availUnit == "" {
+				return Sum{}, Sum{}, fmt.Errorf("%w: pay", errPage)
+			}
+			due, err = ParseDisplay(dueText + " " + dueUnit)
+			if err != nil {
+				return Sum{}, Sum{}, fmt.Errorf("%w: pay", errPage)
+			}
+			available, err = ParseDisplay(availText + " " + availUnit)
+			if err != nil {
+				return Sum{}, Sum{}, fmt.Errorf("%w: pay", errPage)
+			}
+			return due, available, nil
+		case htmlparser.TextToken:
+			if field != "" {
+				buf.Write(z.Text())
+			}
+		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken:
+			name, has := z.TagName()
+			attrs := tagAttrs(z, has)
+			tag := string(name)
+			if field != "" && opensScope(tt, tag) {
+				depth++
+				continue
+			}
+			kind := ""
+			switch {
+			case hasClass(attrs["class"], "js-payment-sum"):
+				kind = "due"
+				sawDue = true
+			case hasClass(attrs["class"], "js-balance-total"):
+				kind = "available"
+				sawAvail = true
+			case hasClass(attrs["class"], "js-payment-unit"):
+				kind = "due-unit"
+			case hasClass(attrs["class"], "js-balance-unit"):
+				kind = "available-unit"
+			}
+			if kind == "" || !opensScope(tt, tag) {
+				continue
+			}
+			field = kind
+			depth = 1
+			buf.Reset()
+		case htmlparser.EndTagToken:
+			if field == "" {
+				continue
+			}
+			depth--
+			if depth == 0 {
+				text := strings.TrimSpace(buf.String())
+				switch field {
+				case "due":
+					dueText = text
+				case "available":
+					availText = text
+				case "due-unit":
+					dueUnit = text
+				case "available-unit":
+					availUnit = text
+				}
+				field = ""
+				buf.Reset()
+			}
+		}
+	}
+}
+
 func readForm(body []byte, match func(map[string]string) bool) (string, map[string]string, error) {
 	z := htmlparser.NewTokenizer(bytes.NewReader(body))
 	var (

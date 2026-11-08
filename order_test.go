@@ -1,0 +1,43 @@
+package funpay
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestOrder(t *testing.T) {
+	t.Parallel()
+	const page = `{"status":"SUCCESS","data":{"VTWMEWKK":{"order_uid":"VTWMEWKK","game":{"game_id":141},"section":{"local_id":927},"buyer":{"user_id":5,"name":"buyer"},"seller":{"user_id":9,"name":"seller"},"currency":"RUB","amount":"10000.00","status":"refunded","chat":{"node_name":"users-5-9"},"review":{"text":null,"rating":null,"reply":null,"hidden":true},"type_data":{"amount":"1","fields":{"summary":{"value":{"ru":"dragon"}}}}}}}`
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	got, err := c.Order(context.Background(), "#VTWMEWKK")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/api/orders/get" || got.ID != "VTWMEWKK" || got.Status != OrderRefunded || got.Amount.Minor != 1000000 || got.BuyerName != "buyer" || got.NodeName != "users-5-9" || got.Description != "dragon" || got.Review != nil || got.Quantity != 1 {
+		t.Fatalf("path %s %#v", path, got)
+	}
+}
+
+func TestOrderProtocol(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"status":"FAIL"}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	_, err := c.Order(context.Background(), "AB")
+	var api *APIError
+	if !errors.As(err, &api) || api.Message != "FAIL" {
+		t.Fatalf("%v", err)
+	}
+}
