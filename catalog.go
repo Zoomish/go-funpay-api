@@ -23,8 +23,7 @@ type Node struct {
 	Chips bool
 }
 
-// PublicOffer — чужое предложение на витрине.
-// Price — цена для покупателя из data-s. Лишние знаки после запятой округляются до сотых.
+// PublicOffer — чужое предложение. Price — цена покупателя, лишние доли округляются до сотых.
 type PublicOffer struct {
 	ID     int64
 	Seller string
@@ -33,8 +32,7 @@ type PublicOffer struct {
 	Price  Money
 }
 
-// Games читает игры и разделы одним GET /.
-// Раздела нет в срезе — его нет в этом ответе, это не [ErrParse].
+// Games читает игры и разделы с главной.
 func (c *Client) Games(ctx context.Context) ([]Game, error) {
 	_, _, body, _, err := c.do(ctx, request{
 		method:     http.MethodGet,
@@ -63,9 +61,8 @@ func (c *Client) Games(ctx context.Context) ([]Game, error) {
 	return out, nil
 }
 
-// Catalog читает чужие предложения раздела. Путь берётся из node.Chips: /chips/ или /lots/.
-// Онлайн не отфильтровывается. Тело больше 8 МиБ — [ErrBodyTooLarge], страница не обрезается.
-// node.ID <= 0 — [ErrArgument] до сети.
+// Catalog читает чужие предложения раздела. Путь /chips/ или /lots/ берётся из node.Chips.
+// node.ID <= 0 — [ErrArgument]. Тело больше 8 МиБ — [ErrBodyTooLarge].
 func (c *Client) Catalog(ctx context.Context, node Node) ([]PublicOffer, error) {
 	if node.ID <= 0 {
 		return nil, fmt.Errorf("%w: node id", ErrArgument)

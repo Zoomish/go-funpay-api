@@ -10,8 +10,7 @@ import (
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
 
-// Profile — продавец с главной страницы.
-// Locale взята со страницы. Locale клиента от неё не меняется.
+// Profile — продавец с главной страницы. Locale в результате взята со страницы.
 type Profile struct {
 	UserID   int64
 	Username string
@@ -33,9 +32,7 @@ type Balance struct {
 }
 
 // Profile читает ник и бейдж баланса с главной.
-// Если data-app-data разобран, csrf и userId записываются даже когда ник или бейдж сломаны.
-// Сломанный бейдж пару не замораживает: [Client.Refresh] при том же разборе её заменяет.
-// Locale в результате взята со страницы и не меняет локаль клиента.
+// Разобранные csrf и userId записываются, даже если ник или бейдж не разобраны.
 func (c *Client) Profile(ctx context.Context) (Profile, error) {
 	_, _, body, _, err := c.do(ctx, request{
 		method:     http.MethodGet,
@@ -60,8 +57,7 @@ func (c *Client) Profile(ctx context.Context) (Profile, error) {
 	}, nil
 }
 
-// Balance читает data-balance-* со страницы лота offerID.
-// Загруженная сессия для этого запроса не нужна.
+// Balance читает остатки со страницы лота offerID. Загруженная сессия не нужна.
 func (c *Client) Balance(ctx context.Context, offerID int64) (Balance, error) {
 	if offerID <= 0 {
 		return Balance{}, fmt.Errorf("%w: offer id", ErrArgument)

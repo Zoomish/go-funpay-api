@@ -18,10 +18,9 @@ type OwnOffer struct {
 	Active bool
 }
 
-// Offers читает свои предложения раздела: GET /lots/{nodeID}/trade.
-// Пустой список в кабинете — пустой срез. Страница без списка — [ErrParse].
-// Неактивный лот остаётся в срезе, у него Active == false.
-// nodeID <= 0 — [ErrArgument] до сети.
+// Offers читает свои лоты раздела, включая неактивные.
+// Пустой список — пустой срез. Страница без списка — [ErrParse].
+// nodeID <= 0 — [ErrArgument].
 func (c *Client) Offers(ctx context.Context, nodeID int64) ([]OwnOffer, error) {
 	if nodeID <= 0 {
 		return nil, fmt.Errorf("%w: node id", ErrArgument)

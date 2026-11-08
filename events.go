@@ -4,7 +4,9 @@ package funpay
 type EventKind int
 
 const (
+	// EventNewOrder — на первой странице продаж появился id, которого не было в снимке.
 	EventNewOrder EventKind = iota + 1
+	// EventNewMessage — у закладки вырос data-node-msg и есть текст.
 	EventNewMessage
 )
 
@@ -15,10 +17,8 @@ type Event struct {
 	Message *ChatNote
 }
 
-// OrderCard — краткая карточка заказа со страницы продаж или покупок.
-// User — текст ячейки второй стороны, не роль покупателя.
-// Status — подпись ячейки, не константа [OrderPaid].
-// HasPrice ложен, если узла цены не было: Price тогда не сумма заказа.
+// OrderCard — карточка со страницы продаж или покупок.
+// User и Status — подписи ячеек, не роль и не [OrderPaid]. Без узла цены HasPrice ложен.
 type OrderCard struct {
 	ID       string
 	User     string

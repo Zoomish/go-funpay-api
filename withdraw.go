@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	// WalletQIWI и соседние — коды ext_currency_id. WalletFPS — СБП.
 	WalletQIWI     = "qiwi"
 	WalletFPS      = "fps"
 	WalletBinance  = "binance"
@@ -18,8 +19,8 @@ const (
 	WalletWebMoney = "wmz"
 )
 
-// Withdraw отправляет заявку на вывод. Запрос не повторяется.
-// Пустой адрес, неположительная сумма и неизвестный код кошелька — [ErrArgument] до сети.
+// Withdraw отправляет заявку на вывод и не повторяет запрос.
+// Неположительная сумма, пустой адрес, неизвестный код или валюта не RUB, USD и EUR — [ErrArgument].
 func (c *Client) Withdraw(ctx context.Context, amount Money, wallet, address string) error {
 	address = strings.TrimSpace(address)
 	wallet = strings.TrimSpace(wallet)

@@ -29,7 +29,6 @@ type Runner struct {
 	outgoing map[int64]map[int64]struct{}
 }
 
-// NewRunner не ходит в сеть.
 func NewRunner(c *Client) *Runner {
 	return &Runner{
 		client:   c,
@@ -55,15 +54,10 @@ func (r *Runner) remember(chatID, messageID int64) {
 	set[messageID] = struct{}{}
 }
 
-// Poll делает POST /runner/. Если objects не пустой, ещё GET /orders/trade.
-// Пустой objects возвращает nil без GET и не меняет снимок.
-// Первый успешный тик запоминает снимок и возвращает nil.
-// Новый заказ — это id, которого не было на прошлой первой странице; смена статуса того же id молчит.
-// Id, ушедший со страницы и вернувшийся, снова новый.
-// Новое сообщение — последняя реплика закладки с большим data-node-msg и непустым текстом.
-// Пустой текст событие не даёт, но сдвигает запомненный id.
-// Чат, которого нет в этом ответе, остаётся в снимке: тот же id молчит.
-// RememberOutgoing можно звать рядом с единственным Poll. Второй Poll нельзя: мьютекс не покрывает оба HTTP-запроса.
+// Poll возвращает, что появилось с прошлого успешного тика.
+// Первый тик запоминает снимок. Пустой objects снимок не меняет и страницу продаж не открывает.
+// Новый заказ — id, которого не было на прошлой первой странице. Новое сообщение — больший data-node-msg и непустой текст.
+// Второй Poll того же Runner нельзя. Пустая сессия — [ErrSession].
 func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	csrf, userID := r.client.session()
 	if csrf == "" || userID <= 0 {

@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	// OrderUnpaid и соседние — значения status из POST /api/orders/get.
 	OrderUnpaid            = "unpaid"
 	OrderPaid              = "paid"
 	OrderClosed            = "closed"
@@ -19,9 +20,8 @@ const (
 	OrderPartiallyRefunded = "partially_refunded"
 )
 
-// Order — заказ из POST /api/orders/get.
-// Amount — сумма заказа. Quantity — число единиц в type_data.
-// NodeName — строка chat.node_name, не числовой id чата и не [Node.ID].
+// Order — один заказ. Amount — сумма, Quantity — число единиц.
+// NodeName — имя узла чата, не id чата и не [Node.ID].
 type Order struct {
 	ID          string
 	Status      string
@@ -48,7 +48,8 @@ type Review struct {
 	Hidden bool
 }
 
-// Order читает один заказ. HTML-список продаж этот метод не заменяет.
+// Order читает один заказ по id.
+// Отказ протокола — [APIError]. Пустой id — [ErrArgument].
 func (c *Client) Order(ctx context.Context, orderID string) (Order, error) {
 	id := strings.TrimPrefix(strings.TrimSpace(orderID), "#")
 	if id == "" {

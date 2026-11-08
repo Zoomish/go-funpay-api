@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	// DefaultBaseURL — адрес, если Options.BaseURL пуст.
 	DefaultBaseURL = "https://funpay.com"
 
 	defaultTimeout    = 30 * time.Second
@@ -61,9 +62,8 @@ type Client struct {
 	userID int64
 }
 
-// New проверяет опции и кладёт golden_key в cookie jar клиента.
-// Переданный HTTPClient сохраняется. Jar создаётся только если его ещё нет.
-// Уже существующий jar не заменяется: в него добавляется cookie golden_key.
+// New проверяет Options и добавляет golden_key в cookie jar.
+// Если у HTTPClient jar уже есть, он сохраняется.
 func New(opts Options) (*Client, error) {
 	key := strings.TrimSpace(opts.GoldenKey)
 	if key == "" {

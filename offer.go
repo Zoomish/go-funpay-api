@@ -66,9 +66,8 @@ func offerTitle(fields map[string]string) string {
 	return ""
 }
 
-// SaveOffer отправляет только Fields и подставляет csrf_token из сессии.
-// Price, Amount, Active, Title и BuyerPrices в запрос не попадают.
-// Успех только у JSON без error и errors.
+// SaveOffer отправляет Fields и csrf_token из сессии.
+// Успех — JSON без error и без непустого errors.
 func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 	csrf, err := c.csrfToken()
 	if err != nil {
@@ -86,7 +85,8 @@ func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 	return jsonAPIResult(status, body, c.goldenKey)
 }
 
-// Raise поднимает лоты игры. nodeIDs передаёт вызывающий.
+// Raise поднимает лоты игры.
+// gameID <= 0 или пустой список узлов — [ErrArgument].
 func (c *Client) Raise(ctx context.Context, gameID int64, nodeIDs []int64) (RaiseResult, error) {
 	if gameID <= 0 || len(nodeIDs) == 0 {
 		return RaiseResult{}, fmt.Errorf("%w: raise ids", ErrArgument)

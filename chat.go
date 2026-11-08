@@ -18,12 +18,10 @@ type SentMessage struct {
 	Text   string
 }
 
-// SendMessage отправляет текст в чат. Запрос не повторяется.
-// Id — data-node-msg закладки этого чата в принятом ответе. Текст закладки для id не нужен.
-// Принятый ответ без такого id оставляет [SentMessage.ID] равным 0.
-// Нет принятого response — [ErrParse].
-// runner, если не nil и id ненулевой, вызывает RememberOutgoing.
-// chatID <= 0 — [ErrArgument] с хвостом «chat id». Пустой текст — хвост «text». Пустая сессия — [ErrSession].
+// SendMessage отправляет текст в чат и не повторяет запрос.
+// Нет принятого ответа — [ErrParse]. Принятый ответ без id оставляет [SentMessage.ID] равным 0.
+// chatID <= 0 или пустой текст — [ErrArgument]. Пустая сессия — [ErrSession].
+// Если runner не nil, ненулевой id запоминается как исходящий.
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, runner *Runner) (SentMessage, error) {
 	text = strings.TrimSpace(text)
 	if chatID <= 0 {

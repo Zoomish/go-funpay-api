@@ -9,14 +9,16 @@ import (
 type Locale string
 
 const (
+	// LocaleRU — язык по умолчанию, без префикса в пути.
 	LocaleRU Locale = "ru"
+	// LocaleEN добавляет /en к страницам, но не к /api/ и /runner/.
 	LocaleEN Locale = "en"
+	// LocaleUK добавляет /uk к страницам, но не к /api/ и /runner/.
 	LocaleUK Locale = "uk"
 )
 
-// Options задаёт клиент. GoldenKey и UserAgent обязательны.
-// Ноль в длительностях паузы означает значение по умолчанию: 1s и 30s.
-// Потолок паузы 30s действует даже если RetryBackoffMax больше.
+// Options задаёт [Client]. GoldenKey и UserAgent обязательны.
+// Нулевая пауза — 1s и 30s. RetryBackoffMax выше 30s режется до 30s.
 type Options struct {
 	HTTPClient *http.Client
 	BaseURL    string

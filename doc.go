@@ -1,5 +1,4 @@
-// Пакет funpay — один Client на один golden_key к кабинету funpay.com.
-//
-// Деньги — [Money]. Страницы и JSON разбирает internal/parse.
+// Пакет funpay — клиент кабинета одного продавца на funpay.com.
+// Публичного API нет: [Client] ходит в те же страницы и POST, что и браузер.
 // Значение golden_key не попадает в текст ошибок.
 package funpay

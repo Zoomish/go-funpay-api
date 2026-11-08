@@ -15,13 +15,12 @@ type OrderList struct {
 	Next   string
 }
 
-// Sales читает продажи. Пустой cursor — первая страница /orders/trade.
-// Непустой cursor уходит как continue. Poll эту страницу не листает.
+// Sales читает продажи. Пустой cursor — первая страница, непустой уходит как continue.
 func (c *Client) Sales(ctx context.Context, cursor string) (OrderList, error) {
 	return c.orderList(ctx, "/orders/trade", cursor)
 }
 
-// Purchases читает покупки с /orders/ тем же разбором карточек, что и продажи.
+// Purchases читает покупки с /orders/. User на карточке — вторая сторона.
 func (c *Client) Purchases(ctx context.Context, cursor string) (OrderList, error) {
 	return c.orderList(ctx, "/orders/", cursor)
 }

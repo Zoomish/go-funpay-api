@@ -11,11 +11,10 @@ import (
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
 
-// Buy создаёт заказ на лот. Запрос не повторяется.
-// JSON без error — успех, JSON с error — [APIError].
-// Не-JSON без непустого div.alert-danger — [ErrParse]: снятого маркера успеха нет.
-// Непустой alert-danger — [APIError] с текстом баннера.
-// offer id, amount и method проверяются до сети.
+// Buy создаёт заказ и не повторяет запрос.
+// JSON с error или непустым errors — [APIError]. Текст alert-danger — тоже [APIError].
+// Ответ без JSON и без этого текста — [ErrParse].
+// offerID <= 0, amount <= 0 или пустой method — [ErrArgument].
 func (c *Client) Buy(ctx context.Context, offerID, amount int64, method, player string) error {
 	method = strings.TrimSpace(method)
 	player = strings.TrimSpace(player)

@@ -12,11 +12,9 @@ import (
 	"strings"
 )
 
-// SendImage отправляет картинку в чат. Запрос не повторяется.
-// Сначала файл уходит на /file/addChatImage, затем chat_message с image_id и пустым content.
-// png — байты картинки. Путь на диске библиотека не открывает.
-// chatID <= 0 — [ErrArgument] с хвостом «chat id». Пустой срез — хвост «image».
-// Id разбирает та же функция, что и [Client.SendMessage].
+// SendImage отправляет байты картинки в чат и не повторяет запрос.
+// Пустой срез или chatID <= 0 — [ErrArgument]. Пустая сессия — [ErrSession].
+// Id разбирается так же, как у [Client.SendMessage].
 func (c *Client) SendImage(ctx context.Context, chatID int64, png []byte, runner *Runner) (SentMessage, error) {
 	if chatID <= 0 {
 		return SentMessage{}, fmt.Errorf("%w: chat id", ErrArgument)

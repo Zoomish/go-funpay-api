@@ -22,15 +22,14 @@ type ChatMessage struct {
 }
 
 // ChatPage — кусок переписки.
-// Before — id, который передать следующим вызовом, чтобы взять более старые.
-// Ноль значит, что более старой страницы нет.
+// Before — id более старой страницы для следующего вызова. Ноль значит, что её нет.
 type ChatPage struct {
 	Messages []ChatMessage
 	Before   int64
 }
 
-// Chat читает переписку. before == 0 — хвост со страницы чата.
-// Ненулевой before запрашивает более старые сообщения.
+// Chat читает переписку. before == 0 — хвост, before > 0 — более старые сообщения.
+// chatID <= 0 или before < 0 — [ErrArgument].
 func (c *Client) Chat(ctx context.Context, chatID, before int64) (ChatPage, error) {
 	if chatID <= 0 || before < 0 {
 		return ChatPage{}, fmt.Errorf("%w: chat", ErrArgument)

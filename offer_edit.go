@@ -32,8 +32,7 @@ func (c *Client) NewOffer(ctx context.Context, nodeID int64) (Offer, error) {
 	return c.readOffer(0, body)
 }
 
-// DeleteOffer помечает лот удалённым тем же POST, что и сохранение.
-// Запрос не повторяется. В Fields вызывающего deleted не записывается.
+// DeleteOffer помечает лот удалённым. Fields вызывающего не меняются.
 func (c *Client) DeleteOffer(ctx context.Context, offer Offer) error {
 	if len(offer.Fields) == 0 || strings.TrimSpace(offer.Fields["offer_id"]) == "" {
 		return fmt.Errorf("%w: offer", ErrArgument)
