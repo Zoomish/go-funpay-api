@@ -54,3 +54,14 @@ func TestParseTradeWithoutID(t *testing.T) {
 		t.Fatalf("empty %#v %v", empty, err)
 	}
 }
+
+func TestParseOrderFilters(t *testing.T) {
+	t.Parallel()
+	fields := ParseOrderFilters([]byte(`<div class="form-group extra"><label>Сервер</label><select name="server"><option value="">Все</option><option value="3">EU</option></select></div><input name="side" value="">`))
+	if len(fields) != 2 || fields[0].Name != "server" || fields[0].Label != "Сервер" || len(fields[0].Options) != 2 || fields[0].Options[1].Value != "3" || fields[0].Options[1].Text != "EU" || fields[1].Name != "side" {
+		t.Fatalf("%#v", fields)
+	}
+	if got := ParseOrderFilters(nil); len(got) != 0 {
+		t.Fatalf("%#v", got)
+	}
+}

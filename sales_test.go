@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -64,5 +65,33 @@ func TestPurchasesEmpty(t *testing.T) {
 	list, err := c.Purchases(context.Background(), "")
 	if err != nil || path != "/orders/" || len(list.Orders) != 0 {
 		t.Fatalf("purchases %v %s %#v", err, path, list)
+	}
+}
+
+func TestFilterSales(t *testing.T) {
+	t.Parallel()
+	var path, query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		query = r.URL.RawQuery
+		switch path {
+		case "/orders/filters":
+			_, _ = io.WriteString(w, `<label>Сервер</label><select name="server"><option value="3">EU</option></select>`)
+		default:
+			_, _ = io.WriteString(w, `<div class="dyn-table"><a class="tc-item" href="/orders/ABCD/"><div class="tc-user">buyer</div><div class="tc-status">paid</div></a></div>`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	if _, err := c.OrderFilters(context.Background(), 0, 1); err == nil {
+		t.Fatal("argument")
+	}
+	fields, err := c.OrderFilters(context.Background(), 141, 927)
+	if err != nil || path != "/orders/filters" || query != "game=141&section=927" || len(fields) != 1 || fields[0].Name != "server" || fields[0].Options[0].Value != "3" {
+		t.Fatalf("%v %s %s %#v", err, path, query, fields)
+	}
+	list, err := c.FilterSales(context.Background(), 141, 927, map[string]string{"server": "3", "game": "no"})
+	if err != nil || path != "/orders/trade" || !strings.Contains(query, "game=141") || !strings.Contains(query, "section=927") || !strings.Contains(query, "server=3") || strings.Contains(query, "game=no") || len(list.Orders) != 1 {
+		t.Fatalf("%v %s %s %#v", err, path, query, list)
 	}
 }

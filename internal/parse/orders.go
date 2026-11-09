@@ -178,3 +178,96 @@ func tradeID(attrs map[string]string) string {
 	}
 	return last
 }
+
+type FilterField struct {
+	Name    string
+	Label   string
+	Options []FilterOption
+}
+
+type FilterOption struct {
+	Value string
+	Text  string
+}
+
+func ParseOrderFilters(body []byte) []FilterField {
+	z := htmlparser.NewTokenizer(bytes.NewReader(body))
+	var fields []FilterField
+	var label string
+	var field *FilterField
+	var option *FilterOption
+	depth := 0
+	labelDepth := 0
+	var buf strings.Builder
+	for {
+		tt := z.Next()
+		switch tt {
+		case htmlparser.ErrorToken:
+			return fields
+		case htmlparser.TextToken:
+			if labelDepth > 0 || option != nil {
+				buf.Write(z.Text())
+			}
+		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken:
+			name, has := z.TagName()
+			attrs := tagAttrs(z, has)
+			tag := string(name)
+			switch {
+			case tag == "label" && labelDepth == 0 && field == nil:
+				labelDepth = 1
+				buf.Reset()
+			case tag == "select" && field == nil && strings.TrimSpace(attrs["name"]) != "":
+				field = &FilterField{Name: strings.TrimSpace(attrs["name"]), Label: strings.TrimSpace(label)}
+				depth = 1
+			case tag == "option" && field != nil && option == nil:
+				option = &FilterOption{Value: attrs["value"]}
+				buf.Reset()
+				depth++
+			case tag == "input" && field == nil && strings.TrimSpace(attrs["name"]) != "":
+				fields = append(fields, FilterField{Name: strings.TrimSpace(attrs["name"]), Label: strings.TrimSpace(label)})
+			default:
+				if labelDepth > 0 && opensScope(tt, tag) {
+					labelDepth++
+				}
+				if field != nil && option == nil && opensScope(tt, tag) {
+					depth++
+				}
+			}
+		case htmlparser.EndTagToken:
+			name, _ := z.TagName()
+			tag := string(name)
+			switch tag {
+			case "label":
+				if labelDepth > 0 {
+					labelDepth--
+					if labelDepth == 0 {
+						label = strings.TrimSpace(buf.String())
+					}
+				}
+			case "option":
+				if option != nil {
+					option.Text = strings.TrimSpace(buf.String())
+					field.Options = append(field.Options, *option)
+					option = nil
+					depth--
+				}
+			case "select":
+				if field != nil {
+					depth--
+					if depth == 0 {
+						fields = append(fields, *field)
+						field = nil
+						label = ""
+					}
+				}
+			default:
+				if labelDepth > 0 {
+					labelDepth--
+				}
+				if field != nil && option == nil && depth > 0 {
+					depth--
+				}
+			}
+		}
+	}
+}
