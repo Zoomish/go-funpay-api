@@ -9,28 +9,36 @@ import (
 type Locale string
 
 const (
-	// LocaleRU — язык по умолчанию, без префикса в пути.
+	// LocaleRU — русский, язык по умолчанию.
 	LocaleRU Locale = "ru"
-	// LocaleEN добавляет /en к страницам, но не к /api/ и /runner/.
+	// LocaleEN — английский язык страниц.
 	LocaleEN Locale = "en"
-	// LocaleUK добавляет /uk к страницам, но не к /api/ и /runner/.
+	// LocaleUK — украинский язык страниц.
 	LocaleUK Locale = "uk"
 )
 
 // Options задаёт [Client]. GoldenKey и UserAgent обязательны.
-// Нулевая пауза — 1s и 30s. RetryBackoffMax выше 30s режется до 30s.
 type Options struct {
+	// HTTPClient выполняет запросы. nil значит клиент с таймаутом 30s.
 	HTTPClient *http.Client
-	BaseURL    string
-	GoldenKey  string
-	UserAgent  string
-	Locale     Locale
+	// BaseURL — адрес площадки. Пустая строка значит [DefaultBaseURL].
+	BaseURL string
+	// GoldenKey — секрет сессии.
+	GoldenKey string
+	// UserAgent — обязательный заголовок запросов.
+	UserAgent string
+	// Locale — язык страниц. Пустая строка значит русский.
+	Locale Locale
 
 	// MaxRetries — сколько раз повторить запрос после 429.
 	// nil означает 2. Указатель на 0 отключает повтор.
 	MaxRetries *int
 
+	// RetryBackoffMin — нижняя пауза повтора после 429. Нуль значит 1s.
+	// Если она больше верхней, опускается до верхней. Отрицательное значение — [ErrArgument].
 	RetryBackoffMin time.Duration
+	// RetryBackoffMax — верхняя пауза повтора после 429. Нуль и значение выше 30s становятся 30s.
+	// Отрицательное значение — [ErrArgument].
 	RetryBackoffMax time.Duration
 }
 

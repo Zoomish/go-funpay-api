@@ -9,12 +9,18 @@ import (
 	htmlparser "golang.org/x/net/html"
 )
 
-func ParseChipFields(body []byte) (map[string]string, error) {
+type PriceLimit struct {
+	Min string
+	Max string
+}
+
+func ParseChipFields(body []byte) (map[string]string, map[string]PriceLimit, error) {
 	if !bytes.Contains(body, []byte("saveOffers")) {
-		return nil, fmt.Errorf("%w: form", errOffer)
+		return nil, nil, fmt.Errorf("%w: form", errOffer)
 	}
 	z := htmlparser.NewTokenizer(bytes.NewReader(body))
 	fields := map[string]string{}
+	limits := map[string]PriceLimit{}
 	var area string
 	var buf strings.Builder
 	for {
@@ -22,12 +28,12 @@ func ParseChipFields(body []byte) (map[string]string, error) {
 		switch tt {
 		case htmlparser.ErrorToken:
 			if z.Err() != io.EOF {
-				return nil, fmt.Errorf("%w: html", errOffer)
+				return nil, nil, fmt.Errorf("%w: html", errOffer)
 			}
 			if len(fields) == 0 {
-				return nil, fmt.Errorf("%w: fields", errOffer)
+				return nil, nil, fmt.Errorf("%w: fields", errOffer)
 			}
-			return fields, nil
+			return fields, limits, nil
 		case htmlparser.TextToken:
 			if area != "" {
 				buf.Write(z.Text())
@@ -38,7 +44,7 @@ func ParseChipFields(body []byte) (map[string]string, error) {
 			tag := string(name)
 			switch tag {
 			case "input":
-				addChipInput(fields, attrs)
+				addChipInput(fields, limits, attrs)
 			case "textarea":
 				area = attrs["name"]
 				buf.Reset()
@@ -53,7 +59,7 @@ func ParseChipFields(body []byte) (map[string]string, error) {
 	}
 }
 
-func addChipInput(fields map[string]string, attrs map[string]string) {
+func addChipInput(fields map[string]string, limits map[string]PriceLimit, attrs map[string]string) {
 	name := attrs["name"]
 	if !keepChip(name) {
 		return
@@ -65,6 +71,20 @@ func addChipInput(fields map[string]string, attrs map[string]string) {
 		return
 	}
 	fields[name] = attrs["value"]
+	if !strings.HasSuffix(name, "[price]") {
+		return
+	}
+	limit := PriceLimit{Min: boundAttr(attrs, "min"), Max: boundAttr(attrs, "max")}
+	if limit.Min != "" || limit.Max != "" {
+		limits[name] = limit
+	}
+}
+
+func boundAttr(attrs map[string]string, name string) string {
+	if value := strings.TrimSpace(attrs[name]); value != "" {
+		return value
+	}
+	return strings.TrimSpace(attrs["data-"+name])
 }
 
 func keepChip(name string) bool {

@@ -66,8 +66,8 @@ func offerTitle(fields map[string]string) string {
 	return ""
 }
 
-// SaveOffer отправляет Fields и csrf_token из сессии.
-// Успех — JSON без error и без непустого errors.
+// SaveOffer сохраняет лот и не повторяет запрос.
+// Нет сессии — [ErrSession]. Отказ площадки — [APIError].
 func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 	csrf, err := c.csrfToken()
 	if err != nil {
@@ -85,8 +85,9 @@ func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 	return jsonAPIResult(status, body, c.goldenKey)
 }
 
-// Raise поднимает лоты игры.
-// gameID <= 0 или пустой список узлов — [ErrArgument].
+// Raise поднимает лоты игры и не повторяет запрос.
+// gameID <= 0 или пустой список узлов — [ErrArgument]. Нет сессии — [ErrSession].
+// Рано поднимать — [RaiseCooldownError]. Подъём не закончен — [ErrRaiseIncomplete]. Иной отказ площадки — [APIError].
 func (c *Client) Raise(ctx context.Context, gameID int64, nodeIDs []int64) (RaiseResult, error) {
 	if gameID <= 0 || len(nodeIDs) == 0 {
 		return RaiseResult{}, fmt.Errorf("%w: raise ids", ErrArgument)

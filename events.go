@@ -6,7 +6,7 @@ type EventKind int
 const (
 	// EventNewOrder — на первой странице продаж появился id, которого не было в снимке.
 	EventNewOrder EventKind = iota + 1
-	// EventNewMessage — у закладки вырос data-node-msg и есть текст.
+	// EventNewMessage — у чата появилось более новое сообщение, и в нём есть текст.
 	EventNewMessage
 )
 

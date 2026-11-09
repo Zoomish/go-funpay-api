@@ -7,8 +7,9 @@ import (
 	"strings"
 )
 
-// Refund оформляет возврат заказа. Запрос не повторяется.
-// Успех — JSON без error и без непустого errors.
+// Refund оформляет возврат заказа и не повторяет запрос.
+// Пустой id — [ErrArgument]. Ведущий # снимается.
+// Нет сессии — [ErrSession]. Отказ площадки — [APIError]. Тело не разобралось — [ErrParse].
 func (c *Client) Refund(ctx context.Context, orderID string) error {
 	id, err := refundOrderID(orderID)
 	if err != nil {

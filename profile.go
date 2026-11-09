@@ -31,8 +31,8 @@ type Balance struct {
 	EUR CurrencyBalance
 }
 
-// Profile читает ник и бейдж баланса с главной.
-// Разобранные csrf и userId записываются, даже если ник или бейдж не разобраны.
+// Profile возвращает продавца с главной.
+// Разобранная сессия записывается, даже если ник или бейдж не разобраны; тогда ошибка — [ErrParse].
 func (c *Client) Profile(ctx context.Context) (Profile, error) {
 	_, _, body, _, err := c.do(ctx, request{
 		method:     http.MethodGet,

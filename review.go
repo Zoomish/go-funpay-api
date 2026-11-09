@@ -10,7 +10,7 @@ import (
 )
 
 // Review отправляет или меняет отзыв покупателя и не повторяет запрос.
-// Пустой id, пустой текст или оценка вне 1..5 — [ErrArgument].
+// Пустой id, пустой текст или оценка вне 1..5 — [ErrArgument]. Нет сессии — [ErrSession]. Отказ площадки — [APIError].
 func (c *Client) Review(ctx context.Context, orderID, text string, rating int) error {
 	id := strings.TrimPrefix(strings.TrimSpace(orderID), "#")
 	text = strings.TrimSpace(text)
@@ -50,7 +50,7 @@ func (c *Client) Review(ctx context.Context, orderID, text string, rating int) e
 }
 
 // DeleteReview удаляет отзыв заказа и не повторяет запрос.
-// Пустой id — [ErrArgument].
+// Пустой id — [ErrArgument]. Нет сессии — [ErrSession]. Отказ площадки — [APIError].
 func (c *Client) DeleteReview(ctx context.Context, orderID string) error {
 	id := strings.TrimPrefix(strings.TrimSpace(orderID), "#")
 	if id == "" {

@@ -10,9 +10,8 @@ import (
 )
 
 // Confirm отправляет деньги продавцу и не повторяет запрос.
-// Пустой id — [ErrArgument]. Ведущая `#` снимается.
-// csrf и остальные поля берутся из формы на странице заказа.
-// Успех — JSON без error и без непустого errors.
+// Пустой id и id, где есть /, ? или #, — [ErrArgument]. Ведущий # снимается.
+// Нет подтверждения этого заказа — [ErrParse]. Отказ площадки — [APIError].
 func (c *Client) Confirm(ctx context.Context, orderID string) error {
 	id := strings.TrimPrefix(strings.TrimSpace(orderID), "#")
 	if id == "" || strings.ContainsAny(id, "/?#") {

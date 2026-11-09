@@ -16,7 +16,7 @@ import (
 var errRunnerQuiet = errors.New("funpay: runner quiet")
 
 // Runner опрашивает новые заказы и сообщения одним тиком.
-// Цикл и пауза между тиками живут у вызывающего. На один Runner приходится один Poll.
+// Цикл и пауза между тиками живут у вызывающего. Параллельный Poll одного Runner нельзя.
 type Runner struct {
 	client *Client
 
@@ -29,6 +29,8 @@ type Runner struct {
 	outgoing map[int64]map[int64]struct{}
 }
 
+// NewRunner возвращает [Runner] для одного [Client].
+// Пока снимка нет, успешный Poll с данными только запоминает его.
 func NewRunner(c *Client) *Runner {
 	return &Runner{
 		client:   c,
@@ -55,9 +57,9 @@ func (r *Runner) remember(chatID, messageID int64) {
 }
 
 // Poll возвращает, что появилось с прошлого успешного тика.
-// Первый тик запоминает снимок. Пустой objects снимок не меняет и страницу продаж не открывает.
-// Новый заказ — id, которого не было на прошлой первой странице. Новое сообщение — больший data-node-msg и непустой текст.
-// Второй Poll того же Runner нельзя. Пустая сессия — [ErrSession].
+// Пока снимка нет, ответ с данными только записывает его. Пустой ответ не меняет снимок и отдаёт nil, nil.
+// Последовательные вызовы разрешены, параллельный Poll одного Runner нельзя.
+// Пустая сессия — [ErrSession].
 func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	csrf, userID := r.client.session()
 	if csrf == "" || userID <= 0 {

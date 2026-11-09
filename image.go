@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-// SendImage отправляет байты картинки в чат и не повторяет запрос.
-// Пустой срез или chatID <= 0 — [ErrArgument]. Пустая сессия — [ErrSession].
-// Id разбирается так же, как у [Client.SendMessage].
+// SendImage отправляет картинку в чат. Загрузка файла и сообщение — два запроса, и ни один не повторяется.
+// Пустой срез или chatID <= 0 — [ErrArgument]. Пустая сессия — [ErrSession]. Слишком часто — [ErrMessageFlood]. Иной отказ — [APIError].
+// Принятый ответ без id оставляет [SentMessage.ID] равным 0. Если runner не nil, ненулевой id запоминается как исходящий.
 func (c *Client) SendImage(ctx context.Context, chatID int64, png []byte, runner *Runner) (SentMessage, error) {
 	if chatID <= 0 {
 		return SentMessage{}, fmt.Errorf("%w: chat id", ErrArgument)

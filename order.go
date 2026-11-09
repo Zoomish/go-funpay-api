@@ -12,11 +12,15 @@ import (
 )
 
 const (
-	// OrderUnpaid и соседние — значения status из POST /api/orders/get.
-	OrderUnpaid            = "unpaid"
-	OrderPaid              = "paid"
-	OrderClosed            = "closed"
-	OrderRefunded          = "refunded"
+	// OrderUnpaid — значение [Order.Status]: заказ не оплачен.
+	OrderUnpaid = "unpaid"
+	// OrderPaid — значение [Order.Status]: заказ оплачен.
+	OrderPaid = "paid"
+	// OrderClosed — значение [Order.Status]: заказ закрыт.
+	OrderClosed = "closed"
+	// OrderRefunded — значение [Order.Status]: полный возврат.
+	OrderRefunded = "refunded"
+	// OrderPartiallyRefunded — значение [Order.Status]: частичный возврат.
 	OrderPartiallyRefunded = "partially_refunded"
 )
 
@@ -37,10 +41,11 @@ type Order struct {
 	Description string
 	Player      string
 	Secrets     []string
-	Review      *Review
+	// Review — отзыв этого заказа. nil, если текста, оценки и ответа нет.
+	Review *Review
 }
 
-// Review — отзыв к заказу. Nil, если текста, оценки и ответа нет.
+// Review — отзыв к заказу.
 type Review struct {
 	Rating int
 	Text   string
@@ -49,7 +54,8 @@ type Review struct {
 }
 
 // Order читает один заказ по id.
-// Отказ протокола — [APIError]. Пустой id — [ErrArgument].
+// Пустой id — [ErrArgument]. Ведущий # снимается.
+// Статус ответа площадки кроме успеха — [APIError]. Заказа нет в теле — [ErrParse].
 func (c *Client) Order(ctx context.Context, orderID string) (Order, error) {
 	id := strings.TrimPrefix(strings.TrimSpace(orderID), "#")
 	if id == "" {

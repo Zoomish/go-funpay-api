@@ -30,7 +30,8 @@ var (
 	// ErrSession — csrf ещё не загружен через [Refresh].
 	ErrSession = errors.New("funpay: session is not loaded")
 
-	// ErrArgument — аргумент отклонён до сети.
+	// ErrArgument — аргумент не принят.
+	// У [Client.Withdraw] пустые адрес и банк СБП проверяются после чтения сохранённых реквизитов.
 	ErrArgument = errors.New("funpay: invalid argument")
 
 	// ErrMessageFlood — площадка отказала писать слишком часто.
@@ -43,6 +44,9 @@ var (
 
 	// ErrInsufficientBalance — на странице подтверждения доплата больше нуля.
 	ErrInsufficientBalance = errors.New("funpay: insufficient balance")
+
+	// ErrTwoFactor — подтверждение вывода требует код, а Code пуст.
+	ErrTwoFactor = errors.New("funpay: two factor required")
 )
 
 // RateLimitedError возвращается, когда повтор после 429 исчерпан или отключён.

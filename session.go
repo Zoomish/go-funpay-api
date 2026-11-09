@@ -7,7 +7,8 @@ import (
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
 
-// Refresh читает userId и csrf с главной. Неудачный разбор не стирает уже записанную пару.
+// Refresh загружает сессию клиента с главной.
+// Неудачный разбор не стирает уже записанную пару и возвращает [ErrParse].
 func (c *Client) Refresh(ctx context.Context) error {
 	_, _, body, _, err := c.do(ctx, request{
 		method:             http.MethodGet,

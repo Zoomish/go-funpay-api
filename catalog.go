@@ -24,7 +24,7 @@ type Node struct {
 }
 
 // PublicOffer — чужое предложение. Price — цена покупателя, лишние доли округляются до сотых.
-// Auto — автодоставка площадки. Traits — значения фильтров data-f-*. Title — текст описания.
+// Auto — автодоставка площадки. Traits — имена фильтров и их значения. Title — текст описания.
 type PublicOffer struct {
 	ID     int64
 	Seller string

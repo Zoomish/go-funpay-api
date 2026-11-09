@@ -13,14 +13,10 @@ import (
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
 
-// Buy создаёт заказ и не повторяет запросы.
-// Читает форму лота, открывает подтверждение и отправляет оплату.
-// Возвращает id заказа из формы ответа.
-// Успех — JSON без error и без непустого errors, в котором есть эта форма.
-// Доплата на странице подтверждения — [ErrInsufficientBalance]. Заказ при этом не создаётся.
-// JSON без id и страница без текста alert-danger и без суммы доплаты — [ErrParse].
-// Текст alert-danger — [APIError].
-// offerID <= 0, amount <= 0 или пустой method — [ErrArgument].
+// Buy создаёт заказ и возвращает его id.
+// amount — число единиц, method — способ оплаты, player — ник в игре и может быть пустым.
+// Запрос, который создаёт заказ, не повторяется.
+// offerID <= 0, amount <= 0 или пустой method — [ErrArgument]. Нехватка баланса — [ErrInsufficientBalance], заказ не создаётся. Отказ площадки — [APIError]. В ответе нет id — [ErrParse].
 func (c *Client) Buy(ctx context.Context, offerID, amount int64, method, player string) (string, error) {
 	method = strings.TrimSpace(method)
 	player = strings.TrimSpace(player)

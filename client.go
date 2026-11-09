@@ -43,8 +43,9 @@ func (timerSleeper) Sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// Client ходит на funpay.com от имени одного продавца.
-// BaseURL, локаль, User-Agent и golden_key после [New] не меняются.
+// Client — сессия одного продавца. После [New] значение не копируют.
+// BaseURL, локаль, User-Agent и golden_key не меняются.
+// Сбой сети — [ErrUnauthenticated], [ErrForbidden], [RateLimitedError], [StatusError], [ErrBodyTooLarge] или [ErrParse].
 type Client struct {
 	httpClient *http.Client
 	baseURL    *url.URL
@@ -62,8 +63,9 @@ type Client struct {
 	userID int64
 }
 
-// New проверяет Options и добавляет golden_key в cookie jar.
-// Если у HTTPClient jar уже есть, он сохраняется.
+// New возвращает [Client] по [Options] и не открывает сеть.
+// Пустой GoldenKey — [ErrGoldenKeyRequired], пустой UserAgent — [ErrUserAgentRequired], чужая локаль — [ErrLocale], непринятый BaseURL — [ErrBaseURL].
+// Уже заданный jar у HTTPClient сохраняется.
 func New(opts Options) (*Client, error) {
 	key := strings.TrimSpace(opts.GoldenKey)
 	if key == "" {

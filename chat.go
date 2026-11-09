@@ -19,9 +19,8 @@ type SentMessage struct {
 }
 
 // SendMessage отправляет текст в чат и не повторяет запрос.
-// Нет принятого ответа — [ErrParse]. Принятый ответ без id оставляет [SentMessage.ID] равным 0.
-// chatID <= 0 или пустой текст — [ErrArgument]. Пустая сессия — [ErrSession].
-// Если runner не nil, ненулевой id запоминается как исходящий.
+// chatID <= 0 или пустой текст — [ErrArgument]. Пустая сессия — [ErrSession]. Слишком часто — [ErrMessageFlood]. Иной отказ — [APIError]. Нет принятого ответа — [ErrParse].
+// Принятый ответ без id оставляет [SentMessage.ID] равным 0. Если runner не nil, ненулевой id запоминается как исходящий.
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, runner *Runner) (SentMessage, error) {
 	text = strings.TrimSpace(text)
 	if chatID <= 0 {

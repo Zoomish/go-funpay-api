@@ -32,7 +32,9 @@ func (c *Client) NewOffer(ctx context.Context, nodeID int64) (Offer, error) {
 	return c.readOffer(0, body)
 }
 
-// DeleteOffer помечает лот удалённым. Fields вызывающего не меняются.
+// DeleteOffer помечает лот удалённым и не меняет Fields вызывающего. Запрос не повторяется.
+// Лот узнаётся по ключу offer_id в Fields, Offer.ID не читается. Пустые Fields или пустой ключ — [ErrArgument].
+// Нет сессии — [ErrSession]. Отказ площадки — [APIError].
 func (c *Client) DeleteOffer(ctx context.Context, offer Offer) error {
 	if len(offer.Fields) == 0 || strings.TrimSpace(offer.Fields["offer_id"]) == "" {
 		return fmt.Errorf("%w: offer", ErrArgument)
