@@ -17,7 +17,7 @@ func TestWithdrawArgument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = c.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 100, Currency: "RUB"}, Wallet: "nope", Address: "addr"}); err == nil || !strings.Contains(err.Error(), "wallet") {
+	if _, err = c.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 100, Currency: "RUB"}, Wallet: "nope", Address: "addr"}); err == nil || !strings.Contains(err.Error(), "wallet") {
 		t.Fatalf("wallet %v", err)
 	}
 	const page = `<div class="withdraw-box" data-data="{&quot;extCurrencies&quot;:{&quot;fps&quot;:{&quot;wallets&quot;:[]}}}"></div><select name="wallet_extra"></select>`
@@ -26,10 +26,10 @@ func TestWithdrawArgument(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	client := testClient(t, srv, Options{})
-	if err = client.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 100, Currency: "RUB"}, Wallet: WalletFPS, Address: "  "}); err == nil || !strings.Contains(err.Error(), "address") {
+	if _, err = client.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 100, Currency: "RUB"}, Wallet: WalletFPS, Address: "  "}); err == nil || !strings.Contains(err.Error(), "address") {
 		t.Fatalf("address %v", err)
 	}
-	if err = client.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 100, Currency: "RUB"}, Wallet: WalletFPS, Address: "4111"}); err == nil || !strings.Contains(err.Error(), "bank") {
+	if _, err = client.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 100, Currency: "RUB"}, Wallet: WalletFPS, Address: "4111"}); err == nil || !strings.Contains(err.Error(), "bank") {
 		t.Fatalf("bank %v", err)
 	}
 }
@@ -48,7 +48,7 @@ func TestWithdrawPreviewError(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := testClient(t, srv, Options{})
 	c.setSession("csrf", 7)
-	err := c.Withdraw(context.Background(), WithdrawRequest{
+	_, err := c.Withdraw(context.Background(), WithdrawRequest{
 		Receive: Money{Minor: 100, Currency: "RUB"},
 		Wallet:  WalletFPS,
 		Address: "+70000000000",
@@ -74,7 +74,7 @@ func TestWithdrawTwoFactor(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := testClient(t, srv, Options{})
 	c.setSession("csrf", 7)
-	err := c.Withdraw(context.Background(), WithdrawRequest{
+	_, err := c.Withdraw(context.Background(), WithdrawRequest{
 		Receive: Money{Minor: 5000, Currency: "RUB"},
 		Wallet:  WalletFPS,
 		Address: "+70000000000",
@@ -115,6 +115,12 @@ func TestWithdrawFPS(t *testing.T) {
 				t.Errorf("final code %s receive %s", form.Get("twofactor_code"), form.Get("amount_ext"))
 			}
 			_, _ = io.WriteString(w, `{"error":false,"url":"https://funpay.com/account/balance"}`)
+		case "/users/transactions":
+			if form.Get("filter") != TransactionWithdraw || form.Get("continue") != "" || form.Get("user_id") != "7" {
+				t.Errorf("list %s", form.Encode())
+			}
+			_, _ = io.WriteString(w, `<div class="tc-item transaction-status-waiting" data-transaction="542023839"><span class="tc-title">Вывод</span><div class="tc-status">В процессе...</div><div class="tc-price">− 80.00 <span class="unit">₽</span></div></div>`)
+			return
 		default:
 			t.Errorf("path %s", r.URL.Path)
 		}
@@ -125,14 +131,14 @@ func TestWithdrawFPS(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := testClient(t, srv, Options{})
 	c.setSession("csrf", 7)
-	err := c.Withdraw(context.Background(), WithdrawRequest{
+	got, err := c.Withdraw(context.Background(), WithdrawRequest{
 		Receive: Money{Minor: 5000, Currency: "RUB"},
 		Wallet:  WalletFPS,
 		Address: "+70000000000",
 		Bank:    "tbank",
 		Code:    "123456",
 	})
-	if err != nil || !strings.Contains(calcBody, "amount_ext=50.00") || len(previews) != 2 || previews[0] != "1" || previews[1] != "" {
-		t.Fatalf("%v calc %s previews %v", err, calcBody, previews)
+	if err != nil || got.ID != "542023839" || got.Amount.Minor != -8000 || !strings.Contains(calcBody, "amount_ext=50.00") || len(previews) != 2 || previews[0] != "1" || previews[1] != "" {
+		t.Fatalf("%v %#v calc %s previews %v", err, got, calcBody, previews)
 	}
 }

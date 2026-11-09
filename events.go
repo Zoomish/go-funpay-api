@@ -4,17 +4,19 @@ package funpay
 type EventKind int
 
 const (
-	// EventNewOrder — на первой странице продаж появился id, которого не было в снимке.
+	// EventNewOrder — на первой странице продаж или покупок появился id, которого не было в снимке.
 	EventNewOrder EventKind = iota + 1
 	// EventNewMessage — у чата появилось более новое сообщение, и в нём есть текст.
 	EventNewMessage
 )
 
 // Event — одно изменение с прошлого успешного опроса.
+// Purchase истинен, если заказ пришёл со страницы покупок.
 type Event struct {
-	Kind    EventKind
-	Order   *OrderCard
-	Message *ChatNote
+	Kind     EventKind
+	Order    *OrderCard
+	Message  *ChatNote
+	Purchase bool
 }
 
 // OrderCard — карточка со страницы продаж или покупок.

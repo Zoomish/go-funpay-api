@@ -438,3 +438,88 @@ func TestPollEmptyBookmarkText(t *testing.T) {
 		t.Fatalf("older %v %#v", err, events)
 	}
 }
+
+func TestPollPurchases(t *testing.T) {
+	t.Parallel()
+	tick := readTestdata(t, "testdata/runner_tick1.json")
+	trade := readTestdata(t, "testdata/orders_trade.html")
+	const buy1 = `<div class="dyn-table"><a class="tc-item" data-order="BUY1" href="/orders/BUY1/"><div class="tc-user">seller</div><div class="tc-status">paid</div><div class="tc-price">10,00 ₽</div></a></div>`
+	const buy2 = `<div class="dyn-table"><a class="tc-item" data-order="BUY1" href="/orders/BUY1/"><div class="tc-user">seller</div><div class="tc-status">paid</div><div class="tc-price">10,00 ₽</div></a><a class="tc-item" data-order="BUY2" href="/orders/BUY2/"><div class="tc-user">seller</div><div class="tc-status">paid</div><div class="tc-price">20,00 ₽</div></a></div>`
+	var purchases atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/runner/":
+			_, _ = w.Write(tick)
+		case "/orders/trade":
+			_, _ = w.Write(trade)
+		case "/orders/":
+			if purchases.Add(1) == 1 {
+				_, _ = io.WriteString(w, buy1)
+				return
+			}
+			_, _ = io.WriteString(w, buy2)
+		default:
+			t.Errorf("path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	if events, err := runner.Poll(context.Background()); err != nil || events != nil || purchases.Load() != 0 {
+		t.Fatalf("sales %v %#v purchases %d", err, events, purchases.Load())
+	}
+	runner.WatchPurchases(true)
+	if events, err := runner.Poll(context.Background()); err != nil || len(events) != 0 || purchases.Load() != 1 {
+		t.Fatalf("baseline %v %#v purchases %d", err, events, purchases.Load())
+	}
+	events, err := runner.Poll(context.Background())
+	if err != nil || len(events) != 1 || !events[0].Purchase || events[0].Order == nil || events[0].Order.ID != "BUY2" {
+		t.Fatalf("purchase %v %#v", err, events)
+	}
+}
+
+func TestPollBusy(t *testing.T) {
+	t.Parallel()
+	tick := readTestdata(t, "testdata/runner_tick1.json")
+	trade := readTestdata(t, "testdata/orders_trade.html")
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var held atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/runner/":
+			if held.CompareAndSwap(false, true) {
+				close(started)
+				<-release
+			}
+			_, _ = w.Write(tick)
+		case "/orders/trade":
+			_, _ = w.Write(trade)
+		default:
+			t.Errorf("path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+	done := make(chan error, 1)
+	go func() {
+		_, err := runner.Poll(context.Background())
+		done <- err
+	}()
+	<-started
+	if _, err := runner.Poll(context.Background()); !errors.Is(err, ErrPollBusy) {
+		t.Fatalf("busy %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

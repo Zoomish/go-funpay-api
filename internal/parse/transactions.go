@@ -169,15 +169,78 @@ func transactionAmount(text string) (int64, string, bool) {
 	return sum.Minor, sum.Currency, true
 }
 
-func ParseTransaction(body []byte) (string, string, error) {
+func ParseTransaction(body []byte) (AccountTransaction, error) {
 	var doc struct {
 		Status     string `json:"status"`
 		StatusText string `json:"status_text"`
+		HTML       string `json:"html"`
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(body), &doc); err != nil || strings.TrimSpace(doc.Status) == "" {
-		return "", "", fmt.Errorf("%w: transaction", errPage)
+		return AccountTransaction{}, fmt.Errorf("%w: transaction", errPage)
 	}
-	return doc.Status, doc.StatusText, nil
+	item := AccountTransaction{Status: doc.Status, StatusText: doc.StatusText}
+	var rest []string
+	for _, cell := range tableCells(doc.HTML) {
+		if !item.HasAmount {
+			minor, currency, ok := transactionAmount(cell)
+			if ok {
+				item.Minor = minor
+				item.Currency = currency
+				item.HasAmount = true
+				continue
+			}
+		}
+		if cell != "" {
+			rest = append(rest, cell)
+		}
+	}
+	if len(rest) > 0 {
+		item.Time = rest[0]
+	}
+	if len(rest) > 1 {
+		item.Title = rest[1]
+	}
+	return item, nil
+}
+
+func tableCells(html string) []string {
+	z := htmlparser.NewTokenizer(strings.NewReader(html))
+	var cells []string
+	depth := 0
+	var buf strings.Builder
+	for {
+		tt := z.Next()
+		switch tt {
+		case htmlparser.ErrorToken:
+			return cells
+		case htmlparser.TextToken:
+			if depth > 0 {
+				buf.Write(z.Text())
+			}
+		case htmlparser.StartTagToken, htmlparser.SelfClosingTagToken:
+			name, _ := z.TagName()
+			tag := string(name)
+			if depth == 0 {
+				if tag == "td" && tt != htmlparser.SelfClosingTagToken {
+					depth = 1
+					buf.Reset()
+				}
+				continue
+			}
+			if opensScope(tt, tag) {
+				depth++
+			}
+		case htmlparser.EndTagToken:
+			if depth == 0 {
+				continue
+			}
+			name, _ := z.TagName()
+			depth--
+			if string(name) == "td" && depth == 0 {
+				cells = append(cells, strings.TrimSpace(buf.String()))
+			}
+		}
+	}
 }
 
 type SavedWallet struct {

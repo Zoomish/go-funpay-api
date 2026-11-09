@@ -15,11 +15,15 @@ func TestParseTransactions(t *testing.T) {
 	if next != "524519155" || len(got) != 1 || got[0].ID != "542023839" || got[0].Status != TransactionWaiting || got[0].StatusText != "В процессе..." || got[0].Title != "Вывод денег #29687485" || got[0].Minor != -8000 || got[0].Currency != "RUB" {
 		t.Fatalf("%s %#v", next, got)
 	}
-	status, text, err := ParseTransaction([]byte(`{"status":"complete","status_text":"Завершено","html":"<p>x</p>"}`))
-	if err != nil || status != TransactionComplete || text != "Завершено" {
-		t.Fatalf("%s %s %v", status, text, err)
+	card, err := ParseTransaction([]byte(`{"status":"complete","status_text":"Завершено","html":"<table class=\"transaction-values\"><tr><th>Дата операции</th><td>Сегодня, 2:32:35</td></tr><tr><th>Описание</th><td>Вывод денег #29687485</td></tr><tr><th>Сумма</th><td>&minus; 80 ₽</td></tr><tr><th>Лишнее</th><td>не сумма</td></tr></table>"}`))
+	if err != nil || card.Status != TransactionComplete || card.StatusText != "Завершено" || card.Time != "Сегодня, 2:32:35" || card.Title != "Вывод денег #29687485" || !card.HasAmount || card.Minor != -8000 || card.Currency != "RUB" {
+		t.Fatalf("%v %#v", err, card)
 	}
-	if _, _, err = ParseTransaction([]byte(`{"html":"x"}`)); !errors.Is(err, errPage) {
+	plain, err := ParseTransaction([]byte(`{"status":"complete","status_text":"Завершено","html":"<p>x</p>"}`))
+	if err != nil || plain.Status != TransactionComplete || plain.StatusText != "Завершено" || plain.HasAmount || plain.Title != "" {
+		t.Fatalf("%v %#v", err, plain)
+	}
+	if _, err = ParseTransaction([]byte(`{"html":"x"}`)); !errors.Is(err, errPage) {
 		t.Fatalf("%v", err)
 	}
 }

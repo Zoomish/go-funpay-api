@@ -21,12 +21,17 @@ type Runner struct {
 	client *Client
 
 	mu       sync.Mutex
+	busy     bool
 	ready    bool
 	chatTag  string
 	orderTag string
 	orders   map[string]struct{}
+	bought   map[string]struct{}
 	chats    map[int64]int64
 	outgoing map[int64]map[int64]struct{}
+
+	purchases     bool
+	purchasesSeen bool
 }
 
 // NewRunner возвращает [Runner] для одного [Client].
@@ -35,6 +40,7 @@ func NewRunner(c *Client) *Runner {
 	return &Runner{
 		client:   c,
 		orders:   map[string]struct{}{},
+		bought:   map[string]struct{}{},
 		chats:    map[int64]int64{},
 		outgoing: map[int64]map[int64]struct{}{},
 	}
@@ -56,9 +62,18 @@ func (r *Runner) remember(chatID, messageID int64) {
 	set[messageID] = struct{}{}
 }
 
+// WatchPurchases включает чтение покупок в следующий Poll.
+// Пока флаг выключен, Poll смотрит только продажи.
+func (r *Runner) WatchPurchases(on bool) {
+	r.mu.Lock()
+	r.purchases = on
+	r.mu.Unlock()
+}
+
 // Poll возвращает, что появилось с прошлого успешного тика.
 // Пока снимка нет, ответ с данными только записывает его. Пустой ответ не меняет снимок и отдаёт nil, nil.
-// Последовательные вызовы разрешены, параллельный Poll одного Runner нельзя.
+// Последовательные вызовы разрешены. Параллельный Poll — [ErrPollBusy].
+// Покупки читаются, только если включён [Runner.WatchPurchases].
 // Пустая сессия — [ErrSession].
 func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	csrf, userID := r.client.session()
@@ -66,8 +81,19 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 		return nil, ErrSession
 	}
 	r.mu.Lock()
+	if r.busy {
+		r.mu.Unlock()
+		return nil, ErrPollBusy
+	}
+	r.busy = true
+	watch := r.purchases
 	chatTag, orderTag := r.chatTag, r.orderTag
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.busy = false
+		r.mu.Unlock()
+	}()
 
 	runnerBody, err := r.postRunner(ctx, chatTag, orderTag)
 	if err != nil {
@@ -96,10 +122,25 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	if err != nil {
 		return nil, r.client.parseErr(err)
 	}
+	var bought []parse.TradeOrder
+	if watch {
+		_, _, buyBody, _, err := r.client.do(ctx, request{
+			method:     http.MethodGet,
+			path:       "/orders/",
+			idempotent: true,
+		})
+		if err != nil {
+			return nil, err
+		}
+		bought, _, err = parse.ParseTrade(buyBody)
+		if err != nil {
+			return nil, r.client.parseErr(err)
+		}
+	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.commit(bookmarks, orders, nextChat, nextOrder), nil
+	return r.commit(bookmarks, orders, bought, watch, nextChat, nextOrder), nil
 }
 
 func (r *Runner) postRunner(ctx context.Context, chatTag, orderTag string) ([]byte, error) {
@@ -149,7 +190,11 @@ func runnerObjects(userID int64, chatTag, orderTag string) ([]byte, error) {
 	return objects, nil
 }
 
-func (r *Runner) commit(chats []parse.Bookmark, orders []parse.TradeOrder, chatTag, orderTag string) []Event {
+func (r *Runner) commit(chats []parse.Bookmark, orders, bought []parse.TradeOrder, watch bool, chatTag, orderTag string) []Event {
+	var purchases []Event
+	if watch {
+		purchases = r.purchaseEvents(bought)
+	}
 	if !r.ready {
 		r.store(chats, orders, chatTag, orderTag)
 		return nil
@@ -170,6 +215,7 @@ func (r *Runner) commit(chats []parse.Bookmark, orders []parse.TradeOrder, chatT
 		}
 		events = append(events, Event{Kind: EventNewOrder, Order: &card})
 	}
+	events = append(events, purchases...)
 	nextChats := make(map[int64]int64, len(chats))
 	for _, chat := range chats {
 		prev, seen := r.chats[chat.ID]
@@ -219,6 +265,40 @@ func (r *Runner) store(chats []parse.Bookmark, orders []parse.TradeOrder, chatTa
 	r.orderTag = orderTag
 	r.ready = true
 	r.pruneOutgoing()
+}
+
+func (r *Runner) purchaseEvents(orders []parse.TradeOrder) []Event {
+	if !r.purchasesSeen {
+		r.rememberBuys(orders)
+		return nil
+	}
+	next := make(map[string]struct{}, len(orders))
+	var events []Event
+	for _, order := range orders {
+		next[order.ID] = struct{}{}
+		if _, seen := r.bought[order.ID]; seen {
+			continue
+		}
+		card := OrderCard{
+			ID:       order.ID,
+			User:     order.User,
+			Status:   order.Status,
+			Price:    Money{Minor: order.Price.Minor, Currency: order.Price.Currency},
+			HasPrice: order.HasPrice,
+		}
+		events = append(events, Event{Kind: EventNewOrder, Order: &card, Purchase: true})
+	}
+	r.bought = next
+	return events
+}
+
+func (r *Runner) rememberBuys(orders []parse.TradeOrder) {
+	next := make(map[string]struct{}, len(orders))
+	for _, order := range orders {
+		next[order.ID] = struct{}{}
+	}
+	r.bought = next
+	r.purchasesSeen = true
 }
 
 func (r *Runner) pruneOutgoing() {

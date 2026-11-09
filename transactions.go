@@ -109,8 +109,8 @@ func (c *Client) Transactions(ctx context.Context, filter, cursor string) ([]Tra
 	return out, next, nil
 }
 
-// Transaction читает статус одной операции.
-// Пустой id — [ErrArgument]. В результате заполнены только ID, Status и StatusText.
+// Transaction читает одну операцию.
+// Пустой id — [ErrArgument]. Дата, название и сумма берутся из карточки, если она есть.
 func (c *Client) Transaction(ctx context.Context, id string) (Transaction, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -134,11 +134,22 @@ func (c *Client) Transaction(ctx context.Context, id string) (Transaction, error
 	if err = jsonAPIResult(http.StatusOK, body, c.goldenKey); err != nil {
 		return Transaction{}, err
 	}
-	status, text, err := parse.ParseTransaction(body)
+	card, err := parse.ParseTransaction(body)
 	if err != nil {
 		return Transaction{}, c.parseErr(err)
 	}
-	return Transaction{ID: id, Status: status, StatusText: text}, nil
+	item := Transaction{
+		ID:         id,
+		Time:       card.Time,
+		Title:      card.Title,
+		Status:     card.Status,
+		StatusText: card.StatusText,
+		HasAmount:  card.HasAmount,
+	}
+	if card.HasAmount {
+		item.Amount = Money{Minor: card.Minor, Currency: card.Currency}
+	}
+	return item, nil
 }
 
 // SavedWallet — сохранённые реквизиты одного канала вывода.

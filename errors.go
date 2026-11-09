@@ -47,6 +47,9 @@ var (
 
 	// ErrTwoFactor — подтверждение вывода требует код, а Code пуст.
 	ErrTwoFactor = errors.New("funpay: two factor required")
+
+	// ErrPollBusy — Poll этого Runner ещё не закончился.
+	ErrPollBusy = errors.New("funpay: poll already running")
 )
 
 // RateLimitedError возвращается, когда повтор после 429 исчерпан или отключён.

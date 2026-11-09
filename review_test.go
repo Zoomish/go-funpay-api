@@ -112,3 +112,31 @@ func TestDeleteReview(t *testing.T) {
 		t.Fatalf("path %s body %s hits %d", path, body, hits)
 	}
 }
+
+func TestReplyReview(t *testing.T) {
+	t.Parallel()
+	var (
+		path string
+		body string
+		hits int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		path = r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+		_, _ = io.WriteString(w, `{"error":false}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	if err := c.ReplyReview(context.Background(), "AB", "  "); !errors.Is(err, ErrArgument) || hits != 0 {
+		t.Fatalf("text %v hits %d", err, hits)
+	}
+	c.setSession("csrf-test", 42)
+	if err := c.ReplyReview(context.Background(), "#AB", "спасибо"); err != nil {
+		t.Fatal(err)
+	}
+	if hits != 1 || path != "/orders/review" || !strings.Contains(body, "authorId=42") || !strings.Contains(body, "orderId=AB") || !strings.Contains(body, "text=") || strings.Contains(body, "rating=") {
+		t.Fatalf("path %s body %s hits %d", path, body, hits)
+	}
+}

@@ -14,8 +14,6 @@ const (
 	WalletQIWI = "qiwi"
 	// WalletFPS — канал СБП для [WithdrawRequest.Wallet].
 	WalletFPS = "fps"
-	// WalletBinance — канал Binance для [WithdrawRequest.Wallet].
-	WalletBinance = "binance"
 	// WalletUSDTTRC — канал USDT TRC20 для [WithdrawRequest.Wallet].
 	WalletUSDTTRC = "usdt_trc"
 	// WalletCardRUB — канал карты в рублях для [WithdrawRequest.Wallet].
@@ -24,8 +22,20 @@ const (
 	WalletCardUSD = "card_usd"
 	// WalletCardEUR — канал карты в евро для [WithdrawRequest.Wallet].
 	WalletCardEUR = "card_eur"
-	// WalletWebMoney — канал WebMoney для [WithdrawRequest.Wallet].
+	// WalletWebMoney — канал WebMoney WMZ для [WithdrawRequest.Wallet].
 	WalletWebMoney = "wmz"
+	// WalletWMR — канал WebMoney WMR для [WithdrawRequest.Wallet].
+	WalletWMR = "wmr"
+	// WalletWMP — канал WebMoney WMP для [WithdrawRequest.Wallet].
+	WalletWMP = "wmp"
+	// WalletWME — канал WebMoney WME для [WithdrawRequest.Wallet].
+	WalletWME = "wme"
+	// WalletYooMoney — канал ЮMoney для [WithdrawRequest.Wallet].
+	WalletYooMoney = "yandex"
+	// WalletBinanceUSDT — канал Binance USDT для [WithdrawRequest.Wallet].
+	WalletBinanceUSDT = "binance_usdt"
+	// WalletBinanceUSDC — канал Binance USDC для [WithdrawRequest.Wallet].
+	WalletBinanceUSDC = "binance_usdc"
 )
 
 // WithdrawRequest — поля вывода, которые заполняет вызывающий.
@@ -42,31 +52,32 @@ type WithdrawRequest struct {
 	Code string
 }
 
-// Withdraw выводит деньги и не повторяет запросы вывода.
+// Withdraw выводит деньги и возвращает созданную заявку. Запросы вывода не повторяются.
 // Неизвестный канал, неположительная сумма или валюта не RUB, USD и EUR — [ErrArgument] до сети.
 // Пустой Address берётся из сохранённого адреса канала, пустой Bank у [WalletFPS] — из сохранённого банка; если после этого поле пустое — тоже [ErrArgument].
 // Отказ площадки — [APIError], заявка не создаётся. Код нужен, а Code пуст — [ErrTwoFactor], заявка не создаётся. Нет сессии — [ErrSession].
-func (c *Client) Withdraw(ctx context.Context, req WithdrawRequest) error {
+// После второго POST заявка уже создана. Пустой список, другая сумма или страница без заявки — [ErrParse]. Повторный Withdraw отправит деньги ещё раз.
+func (c *Client) Withdraw(ctx context.Context, req WithdrawRequest) (Transaction, error) {
 	req.Address = strings.TrimSpace(req.Address)
 	req.Wallet = strings.TrimSpace(req.Wallet)
 	req.Bank = strings.TrimSpace(req.Bank)
 	req.Code = strings.TrimSpace(req.Code)
 	if req.Receive.Minor <= 0 {
-		return fmt.Errorf("%w: amount", ErrArgument)
+		return Transaction{}, fmt.Errorf("%w: amount", ErrArgument)
 	}
 	if !knownWallet(req.Wallet) {
-		return fmt.Errorf("%w: wallet", ErrArgument)
+		return Transaction{}, fmt.Errorf("%w: wallet", ErrArgument)
 	}
 	currency := strings.ToLower(strings.TrimSpace(req.Receive.Currency))
 	switch currency {
 	case "rub", "usd", "eur":
 	default:
-		return fmt.Errorf("%w: currency", ErrArgument)
+		return Transaction{}, fmt.Errorf("%w: currency", ErrArgument)
 	}
 	if req.Address == "" || (req.Wallet == WalletFPS && req.Bank == "") {
 		saved, err := c.savedWallet(ctx, req.Wallet)
 		if err != nil {
-			return err
+			return Transaction{}, err
 		}
 		if req.Address == "" && len(saved.Addresses) > 0 {
 			req.Address = saved.Addresses[0]
@@ -76,14 +87,14 @@ func (c *Client) Withdraw(ctx context.Context, req WithdrawRequest) error {
 		}
 	}
 	if req.Address == "" {
-		return fmt.Errorf("%w: address", ErrArgument)
+		return Transaction{}, fmt.Errorf("%w: address", ErrArgument)
 	}
 	if req.Wallet == WalletFPS && req.Bank == "" {
-		return fmt.Errorf("%w: bank", ErrArgument)
+		return Transaction{}, fmt.Errorf("%w: bank", ErrArgument)
 	}
 	csrf, err := c.csrfToken()
 	if err != nil {
-		return err
+		return Transaction{}, err
 	}
 	base := url.Values{}
 	base.Set("csrf_token", csrf)
@@ -97,14 +108,14 @@ func (c *Client) Withdraw(ctx context.Context, req WithdrawRequest) error {
 	calc.Set("amount_ext", major(req.Receive.Minor))
 	status, body, err := c.postForm(ctx, "/withdraw/calc", calc)
 	if err != nil {
-		return err
+		return Transaction{}, err
 	}
 	if err = jsonAPIResult(status, body, c.goldenKey); err != nil {
-		return err
+		return Transaction{}, err
 	}
 	debit, quoted, err := withdrawDebit(body)
 	if err != nil {
-		return err
+		return Transaction{}, err
 	}
 	receive := major(req.Receive.Minor)
 	if !amountZero(quoted) {
@@ -116,17 +127,17 @@ func (c *Client) Withdraw(ctx context.Context, req WithdrawRequest) error {
 	preview.Set("preview", "1")
 	status, body, err = c.postForm(ctx, "/withdraw/withdraw", preview)
 	if err != nil {
-		return err
+		return Transaction{}, err
 	}
 	if err = jsonAPIResult(status, body, c.goldenKey); err != nil {
-		return err
+		return Transaction{}, err
 	}
 	confirmed, err := withdrawConfirm(body)
 	if err != nil {
-		return err
+		return Transaction{}, err
 	}
 	if confirmed.TwoFactor && req.Code == "" {
-		return ErrTwoFactor
+		return Transaction{}, ErrTwoFactor
 	}
 	if confirmed.Debit != "" {
 		debit = confirmed.Debit
@@ -143,9 +154,27 @@ func (c *Client) Withdraw(ctx context.Context, req WithdrawRequest) error {
 	}
 	status, body, err = c.postForm(ctx, "/withdraw/withdraw", final)
 	if err != nil {
-		return err
+		return Transaction{}, err
 	}
-	return jsonAPIResult(status, body, c.goldenKey)
+	if err = jsonAPIResult(status, body, c.goldenKey); err != nil {
+		return Transaction{}, err
+	}
+	rows, _, err := c.Transactions(ctx, TransactionWithdraw, "")
+	if err != nil {
+		return Transaction{}, err
+	}
+	if len(rows) == 0 || !rows[0].HasAmount || !sameDebit(rows[0].Amount.Minor, debit) {
+		return Transaction{}, fmt.Errorf("%w: withdraw", ErrParse)
+	}
+	return rows[0], nil
+}
+
+func sameDebit(minor int64, debit string) bool {
+	if minor < 0 {
+		minor = -minor
+	}
+	order, err := cmpDecimal(major(minor), debit)
+	return err == nil && order == 0
 }
 
 func (c *Client) savedWallet(ctx context.Context, code string) (SavedWallet, error) {
@@ -163,7 +192,7 @@ func (c *Client) savedWallet(ctx context.Context, code string) (SavedWallet, err
 
 func knownWallet(wallet string) bool {
 	switch wallet {
-	case WalletQIWI, WalletFPS, WalletBinance, WalletUSDTTRC, WalletCardRUB, WalletCardUSD, WalletCardEUR, WalletWebMoney:
+	case WalletQIWI, WalletFPS, WalletUSDTTRC, WalletCardRUB, WalletCardUSD, WalletCardEUR, WalletWebMoney, WalletWMR, WalletWMP, WalletWME, WalletYooMoney, WalletBinanceUSDT, WalletBinanceUSDC:
 		return true
 	default:
 		return false

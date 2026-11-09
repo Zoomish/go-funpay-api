@@ -91,7 +91,7 @@ func TestWalletsAndWithdrawSaved(t *testing.T) {
 	if err != nil || len(saved) != 1 || saved[0].BankName != "Т-Банк" || saved[0].Addresses[0] != "+70000000000" {
 		t.Fatalf("%v %#v", err, saved)
 	}
-	err = c.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 5000, Currency: "RUB"}, Wallet: WalletFPS})
+	_, err = c.Withdraw(context.Background(), WithdrawRequest{Receive: Money{Minor: 5000, Currency: "RUB"}, Wallet: WalletFPS})
 	var api *APIError
 	if !errors.As(err, &api) || wallet != "+70000000000" || extra != "100000000004" {
 		t.Fatalf("%v wallet %s bank %s", err, wallet, extra)
