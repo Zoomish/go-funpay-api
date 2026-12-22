@@ -84,11 +84,7 @@ func offerFromForm(fallback int64, body []byte) (Offer, error) {
 	}
 	rawAmount := strings.TrimSpace(form.Fields["amount"])
 	var amount int64
-	if rawAmount == "" {
-		if fallback > 0 {
-			return Offer{}, fmt.Errorf("%w: amount", ErrParse)
-		}
-	} else {
+	if rawAmount != "" {
 		n, err := strconv.ParseInt(rawAmount, 10, 64)
 		if err != nil {
 			return Offer{}, fmt.Errorf("%w: amount", ErrParse)
@@ -113,7 +109,23 @@ func offerFromForm(fallback int64, body []byte) (Offer, error) {
 		Title:       offerTitle(form.Fields),
 		BuyerPrices: buyerPrices(rows),
 		Fields:      form.Fields,
+		Choices:     fieldChoices(form.Choices),
 	}, nil
+}
+
+func fieldChoices(src map[string][]parse.FieldChoice) map[string][]FieldChoice {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string][]FieldChoice, len(src))
+	for name, list := range src {
+		copied := make([]FieldChoice, len(list))
+		for i, item := range list {
+			copied[i] = FieldChoice{Value: item.Value, Label: item.Label}
+		}
+		out[name] = copied
+	}
+	return out
 }
 
 func buyerPrices(rows []parse.BuyerPrice) []BuyerPrice {

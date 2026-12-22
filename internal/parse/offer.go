@@ -16,7 +16,13 @@ var errOffer = errors.New("offer")
 
 type OfferForm struct {
 	Fields   map[string]string
+	Choices  map[string][]FieldChoice
 	Currency string
+}
+
+type FieldChoice struct {
+	Value string
+	Label string
 }
 
 type RaiseBody struct {
@@ -27,6 +33,7 @@ type RaiseBody struct {
 func ParseOfferForm(body []byte) (OfferForm, error) {
 	z := htmlparser.NewTokenizer(bytes.NewReader(body))
 	fields := make(map[string]string)
+	choices := make(map[string][]FieldChoice)
 	var (
 		inForm       bool
 		textareaName string
@@ -34,6 +41,7 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 		selectName   string
 		optionValue  string
 		optionPick   bool
+		inOption     bool
 		optionBuf    strings.Builder
 		inFeedback   bool
 		feedbackBuf  strings.Builder
@@ -58,12 +66,12 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 			if _, ok := fields["price"]; !ok {
 				return OfferForm{}, fmt.Errorf("%w: price", errOffer)
 			}
-			return OfferForm{Fields: fields, Currency: currency}, nil
+			return OfferForm{Fields: fields, Choices: choices, Currency: currency}, nil
 		case htmlparser.TextToken:
 			switch {
 			case textareaName != "":
 				textareaBuf.Write(z.Text())
-			case selectName != "" && optionPick:
+			case inOption:
 				optionBuf.Write(z.Text())
 			case inFeedback:
 				feedbackBuf.Write(z.Text())
@@ -96,6 +104,11 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 				textareaBuf.Reset()
 			case "select":
 				selectName = attrs["name"]
+				if selectName != "" {
+					if _, ok := choices[selectName]; !ok {
+						choices[selectName] = nil
+					}
+				}
 			case "option":
 				if selectName == "" {
 					break
@@ -103,6 +116,7 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 				_, optionPick = attrs["selected"]
 				optionValue = attrs["value"]
 				optionBuf.Reset()
+				inOption = true
 			case "span":
 				if hasClass(attrs["class"], "form-control-feedback") {
 					inFeedback = true
@@ -121,14 +135,19 @@ func ParseOfferForm(body []byte) (OfferForm, error) {
 					textareaName = ""
 				}
 			case "option":
-				if selectName != "" && optionPick {
+				if selectName != "" && inOption {
+					label := strings.TrimSpace(optionBuf.String())
 					val := optionValue
 					if val == "" {
-						val = strings.TrimSpace(optionBuf.String())
+						val = label
 					}
-					fields[selectName] = val
+					choices[selectName] = append(choices[selectName], FieldChoice{Value: val, Label: label})
+					if optionPick {
+						fields[selectName] = val
+					}
 				}
 				optionPick = false
+				inOption = false
 				optionValue = ""
 			case "select":
 				selectName = ""

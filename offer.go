@@ -15,7 +15,8 @@ import (
 )
 
 // Offer — поля лота. Для сохранения источник правды это Fields.
-// Price, Amount, Active, Title и BuyerPrices заполняются при чтении и сами в POST не подставляются.
+// Price, Amount, Active, Title, BuyerPrices и Choices заполняются при чтении и сами в POST не подставляются.
+// Пустой amount у существующего лота читается как 0, Fields["amount"] остаётся пустым.
 type Offer struct {
 	ID          int64
 	Price       Money
@@ -24,6 +25,13 @@ type Offer struct {
 	Title       string
 	BuyerPrices []BuyerPrice
 	Fields      map[string]string
+	Choices     map[string][]FieldChoice
+}
+
+// FieldChoice — пункт select на форме лота: value и подпись.
+type FieldChoice struct {
+	Value string
+	Label string
 }
 
 // BuyerPrice — сумма для покупателя по одному способу оплаты на форме лота.
@@ -67,6 +75,7 @@ func offerTitle(fields map[string]string) string {
 }
 
 // SaveOffer сохраняет лот и не повторяет запрос.
+// Уходят только Fields и csrf. Choices не отправляются.
 // Нет сессии — [ErrSession]. Отказ площадки — [APIError].
 func (c *Client) SaveOffer(ctx context.Context, offer Offer) error {
 	csrf, err := c.csrfToken()

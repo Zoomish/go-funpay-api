@@ -43,8 +43,45 @@ func TestOffer(t *testing.T) {
 	if _, ok := offer.Fields["secret"]; !ok || offer.Fields["secret"] != "x" {
 		t.Fatalf("hidden select %#v", offer.Fields)
 	}
+	server := offer.Choices["server"]
+	if len(server) != 2 || server[0] != (FieldChoice{Value: "eu", Label: "EU"}) || server[1] != (FieldChoice{Value: "ru", Label: "RU"}) {
+		t.Fatalf("choices %#v", offer.Choices)
+	}
+	if len(offer.Choices["secret"]) != 1 || offer.Choices["secret"][0] != (FieldChoice{Value: "x", Label: "x"}) {
+		t.Fatalf("secret %#v", offer.Choices["secret"])
+	}
 	if got != "/en/lots/offerEdit?offer=15" {
 		t.Fatalf("path %s", got)
+	}
+}
+
+func TestOfferEmptyAmount(t *testing.T) {
+	t.Parallel()
+	const page = `<form class="form-offer-editor"><div class="form-group has-feedback"><input name="price" value="10"><span class="form-control-feedback">₽</span></div><div class="form-group has-feedback"><input name="amount" value=""><span class="form-control-feedback">шт.</span></div><input name="offer_id" value="15"><input type="checkbox" name="active" checked></form>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	offer, err := c.Offer(context.Background(), 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offer.Amount != 0 || offer.Fields["amount"] != "" || offer.Price.Minor != 1000 {
+		t.Fatalf("%#v", offer)
+	}
+}
+
+func TestOfferEmptyPrice(t *testing.T) {
+	t.Parallel()
+	const page = `<form class="form-offer-editor"><div class="form-group has-feedback"><input name="price" value=""><span class="form-control-feedback">₽</span></div><input name="amount" value="1"><input name="offer_id" value="15"></form>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	if _, err := c.Offer(context.Background(), 15); !errors.Is(err, ErrParse) {
+		t.Fatalf("got %v", err)
 	}
 }
 
@@ -406,5 +443,8 @@ func TestBuyerPricesNotSaved(t *testing.T) {
 	}
 	if strings.Contains(body, "Карта") || strings.Contains(body, "11.46") {
 		t.Fatalf("body %s", body)
+	}
+	if strings.Contains(body, "Choices") {
+		t.Fatalf("choices %s", body)
 	}
 }
