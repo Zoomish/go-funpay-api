@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.6.6
+
+- `SwitchCurrency` меняет валюту аккаунта и пересчитывает цены предложений. `CurrencyRate` по-прежнему шлёт `confirmed=false`.
+
 ## 1.6.5
 
 - `Offer` и `NewOffer` отдают `Choices`: value и подпись каждого option. Пустой `amount` у существующего лота читается как 0.
