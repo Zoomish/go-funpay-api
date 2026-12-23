@@ -3,14 +3,15 @@ package funpay
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
 
-// CurrencyRate — курс, который FunPay показывает перед сменой валюты.
-// To — валюта, в которую просили переключиться. From — валюта, за одну единицу которой назван курс.
+// CurrencyRate — курс кабинета к другой валюте.
+// To — валюта, в которую просили курс. From — текущая валюта кабинета.
 // Rate — число курса строкой, без округления до сотых.
 type CurrencyRate struct {
 	From string
@@ -18,52 +19,96 @@ type CurrencyRate struct {
 	Rate string
 }
 
-// CurrencyRate читает курс перед сменой валюты и не пересчитывает цены предложений.
-// Уходит confirmed=false. to — rub, usd или eur; иное значение — [ErrArgument]. Нет сессии — [ErrSession].
-// В ответе нет курса — [ErrParse]. Запрос не повторяется.
+// CurrencyRate читает курс из POST /lots/calc и не меняет валюту аккаунта.
+// to — rub, usd или eur; иное значение — [ErrArgument]. Нет сессии — [ErrSession].
+// Кабинет уже в этой валюте или в calc нет пары карт — [ErrParse]. Запрос не повторяется.
 func (c *Client) CurrencyRate(ctx context.Context, to string) (CurrencyRate, error) {
-	status, body, err := c.switchCurrency(ctx, to, false)
+	want, err := currencyCode(to)
 	if err != nil {
 		return CurrencyRate{}, err
 	}
-	if err = jsonAPIResult(status, body, c.goldenKey); err != nil {
+	if _, err = c.csrfToken(); err != nil {
 		return CurrencyRate{}, err
 	}
-	got, err := parse.ParseCurrencyRate(body)
+	_, _, body, _, err := c.do(ctx, request{
+		method:     http.MethodGet,
+		path:       "/",
+		idempotent: true,
+	})
+	if err != nil {
+		return CurrencyRate{}, err
+	}
+	from, err := parse.ParseCabinetCurrency(body)
 	if err != nil {
 		return CurrencyRate{}, c.parseErr(err)
 	}
-	return CurrencyRate{From: got.From, To: got.To, Rate: got.Rate}, nil
+	if from == want {
+		return CurrencyRate{}, fmt.Errorf("%w: currency", ErrParse)
+	}
+	_, nodes, err := parse.ParseGames(body)
+	if err != nil {
+		return CurrencyRate{}, c.parseErr(err)
+	}
+	nodeID := firstLotsNode(nodes)
+	if nodeID <= 0 {
+		return CurrencyRate{}, fmt.Errorf("%w: node", ErrParse)
+	}
+	methods, err := c.Calc(ctx, nodeID, "100.00")
+	if err != nil {
+		return CurrencyRate{}, err
+	}
+	rows := make([]parse.CalcMethod, 0, len(methods))
+	for _, method := range methods {
+		rows = append(rows, parse.CalcMethod{Name: method.Name, Price: method.Price, Unit: method.Unit})
+	}
+	rate, err := parse.RateFromCalc(rows, from, want)
+	if err != nil {
+		return CurrencyRate{}, c.parseErr(err)
+	}
+	return CurrencyRate{From: from, To: want, Rate: rate}, nil
 }
 
 // SwitchCurrency меняет валюту аккаунта и пересчитывает цены предложений.
 // Уходит confirmed=true. to — rub, usd или eur; иное значение — [ErrArgument]. Нет сессии — [ErrSession].
 // Отказ площадки — [APIError]. Запрос не повторяется. Адрес из ответа не открывается.
 func (c *Client) SwitchCurrency(ctx context.Context, to string) error {
-	status, body, err := c.switchCurrency(ctx, to, true)
+	cy, err := currencyCode(to)
+	if err != nil {
+		return err
+	}
+	csrf, err := c.csrfToken()
+	if err != nil {
+		return err
+	}
+	form := url.Values{}
+	form.Set("cy", strings.ToLower(cy))
+	form.Set("csrf_token", csrf)
+	form.Set("confirmed", "true")
+	status, body, err := c.postForm(ctx, "/account/switchCurrency", form)
 	if err != nil {
 		return err
 	}
 	return jsonAPIResult(status, body, c.goldenKey)
 }
 
-func (c *Client) switchCurrency(ctx context.Context, to string, confirmed bool) (int, []byte, error) {
-	cy := strings.ToLower(strings.TrimSpace(to))
-	switch cy {
-	case "rub", "usd", "eur":
+func currencyCode(to string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(to)) {
+	case "rub":
+		return "RUB", nil
+	case "usd":
+		return "USD", nil
+	case "eur":
+		return "EUR", nil
 	default:
-		return 0, nil, fmt.Errorf("%w: currency", ErrArgument)
+		return "", fmt.Errorf("%w: currency", ErrArgument)
 	}
-	csrf, err := c.csrfToken()
-	if err != nil {
-		return 0, nil, err
+}
+
+func firstLotsNode(nodes []parse.Node) int64 {
+	for _, node := range nodes {
+		if !node.Chips && node.ID > 0 {
+			return node.ID
+		}
 	}
-	form := url.Values{}
-	form.Set("cy", cy)
-	form.Set("csrf_token", csrf)
-	form.Set("confirmed", "false")
-	if confirmed {
-		form.Set("confirmed", "true")
-	}
-	return c.postForm(ctx, "/account/switchCurrency", form)
+	return 0
 }

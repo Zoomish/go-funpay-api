@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.6.7
+
+- `CurrencyRate` читает курс из `POST /lots/calc` и не меняет валюту аккаунта. `SwitchCurrency` по-прежнему единственный метод смены валюты.
+
 ## 1.6.6
 
 - `SwitchCurrency` меняет валюту аккаунта и пересчитывает цены предложений. `CurrencyRate` по-прежнему шлёт `confirmed=false`.

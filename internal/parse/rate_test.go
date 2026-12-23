@@ -27,6 +27,36 @@ func TestParseCurrencyRateLocaleSymbols(t *testing.T) {
 	}
 }
 
+func TestRateFromCalc(t *testing.T) {
+	t.Parallel()
+	methods := []CalcMethod{
+		{Name: "Банковская карта RU", Price: "10 573.96", Unit: "₽"},
+		{Name: "Банковская карта RU", Price: "122.34", Unit: "$"},
+	}
+	got, err := RateFromCalc(methods, "USD", "RUB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == "" || got[:2] != "86" {
+		t.Fatalf("rate %s", got)
+	}
+	if _, err = RateFromCalc([]CalcMethod{{Name: "СБП", Price: "109.98", Unit: "₽"}}, "USD", "RUB"); err == nil {
+		t.Fatal("pair")
+	}
+}
+
+func TestParseCabinetCurrency(t *testing.T) {
+	t.Parallel()
+	usd, err := ParseCabinetCurrency([]byte(`<a data-cy="eur" class="user-cy-switcher">Евро</a><a data-cy="rub" class="user-cy-switcher">Рубли</a>`))
+	if err != nil || usd != "USD" {
+		t.Fatalf("usd %s %v", usd, err)
+	}
+	rub, err := ParseCabinetCurrency([]byte(`<a data-cy="usd" class="user-cy-switcher">Доллары</a><a data-cy="eur" class="user-cy-switcher">Евро</a>`))
+	if err != nil || rub != "RUB" {
+		t.Fatalf("rub %s %v", rub, err)
+	}
+}
+
 func TestParseCurrencyRateRejects(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
