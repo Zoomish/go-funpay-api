@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `SendNodeMessage` пишет в чат по числовому id или имени узла `users-X-Y`. `SendOrderMessage` читает `Order.NodeName` и отправляет текст в чат этого заказа. POST не повторяется.
+
+## 1.6.8
+
+- `SendNodeMessage` пишет в чат по числовому id или имени узла `users-X-Y`. `SendOrderMessage` читает `Order.NodeName` и отправляет текст в чат этого заказа. POST не повторяется.
+
 ## 1.6.7
 
 - `CurrencyRate` читает курс из `POST /lots/calc` и не меняет валюту аккаунта. `SwitchCurrency` по-прежнему единственный метод смены валюты.

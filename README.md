@@ -57,6 +57,8 @@ if err = c.Refresh(ctx); err != nil {
 | `ReplyReview` | Ответ продавца на отзыв. Оценку не отправляет. |
 | `Chat` | История чата. `before == 0` — хвост, иначе более старые. |
 | `SendMessage` | Текст в чат. Id — `data-node-msg` принятого ответа. |
+| `SendNodeMessage` | Текст в чат по числовому id или имени узла `users-X-Y`. |
+| `SendOrderMessage` | Текст в чат заказа: сначала `Order`, затем узел `NodeName`. |
 | `SendImage` | Картинка в чат: файл, затем сообщение с `image_id`. Тот же id. |
 | `Offer` | Форма редактирования лота. csrf для чтения не нужен. `Choices` — пункты select. Пустой `amount` читается как 0. |
 | `Offers` | Свои лоты раздела, включая неактивные. |

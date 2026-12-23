@@ -369,6 +369,80 @@ func TestSendMessageIDFromBookmark(t *testing.T) {
 	}
 }
 
+func TestSendNodeMessageUsersNode(t *testing.T) {
+	t.Parallel()
+	okBody := `{"response":{},"objects":[{"type":"chat_node","data":{"node":{"id":10,"name":"users-5-9"},"messages":[{"id":99,"html":"<div class=\"chat-msg-text\">hello there</div>"}]}}]}`
+	var node any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		form, err := url.ParseQuery(string(body))
+		if err != nil {
+			t.Errorf("form %v", err)
+		}
+		var req struct {
+			Data struct {
+				Node any `json:"node"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(form.Get("request")), &req); err != nil {
+			t.Errorf("request %v", err)
+		}
+		node = req.Data.Node
+		_, _ = io.WriteString(w, okBody)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	got, err := c.SendNodeMessage(context.Background(), "users-5-9", "hello there", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node != "users-5-9" {
+		t.Fatalf("node %#v", node)
+	}
+	if got.ChatID != 10 || got.Text != "hello there" {
+		t.Fatalf("%#v", got)
+	}
+	if _, err := c.SendNodeMessage(context.Background(), "chat-1", "hello there", nil); !errors.Is(err, ErrArgument) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestSendOrderMessage(t *testing.T) {
+	t.Parallel()
+	const orderPage = `{"status":"SUCCESS","data":{"STAR50":{"order_uid":"STAR50","game":{"game_id":224},"section":{"local_id":2418},"buyer":{"user_id":5,"name":"buyer"},"seller":{"user_id":9,"name":"seller"},"currency":"USD","amount":"1.09","status":"paid","chat":{"node_name":"users-5-9"},"type_data":{"amount":"1","player":"durov"}}}}`
+	okBody := `{"response":{},"objects":[{"type":"chat_node","data":{"node":{"id":10,"name":"users-5-9"},"messages":[{"id":99,"html":"<div class=\"chat-msg-text\">Stars sent</div>"}]}}]}`
+	var sends atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/orders/get" {
+			_, _ = io.WriteString(w, orderPage)
+			return
+		}
+		if r.URL.Path != "/runner/" {
+			t.Errorf("path %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		sends.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(body))
+		if !strings.Contains(form.Get("request"), `"node":"users-5-9"`) {
+			t.Errorf("request %s", form.Get("request"))
+		}
+		_, _ = io.WriteString(w, okBody)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	got, err := c.SendOrderMessage(context.Background(), "#STAR50", "Stars sent", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ChatID != 10 || got.Text != "Stars sent" || sends.Load() != 1 {
+		t.Fatalf("%#v sends %d", got, sends.Load())
+	}
+}
+
 func runnerPage(chatID, msgID int64, text string) []byte {
 	html := fmt.Sprintf(`<div class="contact-list"><a class="contact-item" data-id="%d" data-node-msg="%d" data-user-msg="1"><div class="media-user-name">Alice</div><div class="contact-item-message">%s</div></a></div>`, chatID, msgID, text)
 	raw, _ := json.Marshal(map[string]any{

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/Zoomish/go-funpay-api/internal/parse"
@@ -22,9 +23,21 @@ type SentMessage struct {
 // chatID <= 0 или пустой текст — [ErrArgument]. Пустая сессия — [ErrSession]. Слишком часто — [ErrMessageFlood]. Иной отказ — [APIError]. Нет принятого ответа — [ErrParse].
 // Принятый ответ без id оставляет [SentMessage.ID] равным 0. Если runner не nil, ненулевой id запоминается как исходящий.
 func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, runner *Runner) (SentMessage, error) {
-	text = strings.TrimSpace(text)
 	if chatID <= 0 {
 		return SentMessage{}, fmt.Errorf("%w: chat id", ErrArgument)
+	}
+	return c.SendNodeMessage(ctx, strconv.FormatInt(chatID, 10), text, runner)
+}
+
+// SendNodeMessage отправляет текст в чат по числовому id или имени узла users-X-Y.
+// Пустой узел, узел не из этих двух видов или пустой текст — [ErrArgument]. Пустая сессия — [ErrSession].
+// Слишком часто — [ErrMessageFlood]. Иной отказ — [APIError]. Нет принятого ответа — [ErrParse]. Запрос не повторяется.
+func (c *Client) SendNodeMessage(ctx context.Context, node, text string, runner *Runner) (SentMessage, error) {
+	text = strings.TrimSpace(text)
+	node = strings.TrimSpace(node)
+	chatID, err := parseChatNode(node)
+	if err != nil {
+		return SentMessage{}, err
 	}
 	if text == "" {
 		return SentMessage{}, fmt.Errorf("%w: text", ErrArgument)
@@ -33,15 +46,36 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string, run
 	if csrf == "" || userID <= 0 {
 		return SentMessage{}, ErrSession
 	}
-	status, body, err := c.postMessage(ctx, csrf, userID, chatID, text, 0)
+	status, body, err := c.postMessage(ctx, csrf, userID, nodeValue(node, chatID), text, 0)
 	if err != nil {
 		return SentMessage{}, err
 	}
-	return c.sentMessage(status, body, chatID, text, runner)
+	return c.sentNodeMessage(status, body, chatID, node, text, runner)
+}
+
+// SendOrderMessage пишет в чат заказа. Сначала читает [Order.NodeName], затем шлёт текст.
+// Пустой id и id с /, ? или # — [ErrArgument]. Ведущий # снимается. POST сообщения не повторяется.
+func (c *Client) SendOrderMessage(ctx context.Context, orderID, text string, runner *Runner) (SentMessage, error) {
+	id := strings.TrimPrefix(strings.TrimSpace(orderID), "#")
+	if id == "" || strings.ContainsAny(id, "/?#") {
+		return SentMessage{}, fmt.Errorf("%w: order id", ErrArgument)
+	}
+	order, err := c.Order(ctx, id)
+	if err != nil {
+		return SentMessage{}, err
+	}
+	if strings.TrimSpace(order.NodeName) == "" {
+		return SentMessage{}, fmt.Errorf("%w: chat node", ErrParse)
+	}
+	return c.SendNodeMessage(ctx, order.NodeName, text, runner)
 }
 
 func (c *Client) sentMessage(status int, body []byte, chatID int64, fallback string, runner *Runner) (SentMessage, error) {
-	sent, err := parse.ParseSent(body, chatID)
+	return c.sentNodeMessage(status, body, chatID, "", fallback, runner)
+}
+
+func (c *Client) sentNodeMessage(status int, body []byte, chatID int64, nodeName, fallback string, runner *Runner) (SentMessage, error) {
+	sent, err := parse.ParseSentNode(body, chatID, nodeName)
 	if err != nil {
 		return SentMessage{}, c.parseErr(err)
 	}
@@ -58,19 +92,22 @@ func (c *Client) sentMessage(status int, body []byte, chatID int64, fallback str
 	if text == "" {
 		text = fallback
 	}
-	if sent.ID > 0 && runner != nil {
+	if chatID <= 0 {
+		chatID = sent.ChatID
+	}
+	if sent.ID > 0 && runner != nil && chatID > 0 {
 		runner.RememberOutgoing(chatID, sent.ID)
 	}
 	return SentMessage{ID: sent.ID, ChatID: chatID, Text: text}, nil
 }
 
-func (c *Client) postMessage(ctx context.Context, csrf string, userID, chatID int64, text string, imageID int64) (int, []byte, error) {
+func (c *Client) postMessage(ctx context.Context, csrf string, userID int64, node any, text string, imageID int64) (int, []byte, error) {
 	objects, err := runnerObjects(userID, "", "")
 	if err != nil {
 		return 0, nil, err
 	}
 	data := map[string]any{
-		"node":         chatID,
+		"node":         node,
 		"last_message": -1,
 		"content":      text,
 	}
@@ -100,6 +137,53 @@ func (c *Client) postMessage(ctx context.Context, csrf string, userID, chatID in
 		idempotent: false,
 	})
 	return status, body, err
+}
+
+func parseChatNode(node string) (int64, error) {
+	if node == "" {
+		return 0, fmt.Errorf("%w: chat id", ErrArgument)
+	}
+	if id, err := strconv.ParseInt(node, 10, 64); err == nil {
+		if id <= 0 {
+			return 0, fmt.Errorf("%w: chat id", ErrArgument)
+		}
+		return id, nil
+	}
+	if !chatNodeName(node) {
+		return 0, fmt.Errorf("%w: chat id", ErrArgument)
+	}
+	return 0, nil
+}
+
+func chatNodeName(node string) bool {
+	if !strings.HasPrefix(node, "users-") {
+		return false
+	}
+	rest := strings.TrimPrefix(node, "users-")
+	left, right, ok := strings.Cut(rest, "-")
+	if !ok || left == "" || right == "" || strings.Contains(right, "-") {
+		return false
+	}
+	return chatDigits(left) && chatDigits(right)
+}
+
+func chatDigits(raw string) bool {
+	if raw == "" || raw[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func nodeValue(node string, chatID int64) any {
+	if chatID > 0 {
+		return chatID
+	}
+	return node
 }
 
 func messageFlood(text string) bool {

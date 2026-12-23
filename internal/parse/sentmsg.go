@@ -13,6 +13,7 @@ import (
 
 type Sent struct {
 	ID            int64
+	ChatID        int64
 	Text          string
 	ResponseError string
 	HasNode       bool
@@ -21,6 +22,10 @@ type Sent struct {
 }
 
 func ParseSent(body []byte, chatID int64) (Sent, error) {
+	return ParseSentNode(body, chatID, "")
+}
+
+func ParseSentNode(body []byte, chatID int64, nodeName string) (Sent, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil {
 		return Sent{}, fmt.Errorf("%w: json", errChat)
@@ -50,12 +55,18 @@ func ParseSent(body []byte, chatID int64) (Sent, error) {
 		if obj.Type != "chat_node" {
 			continue
 		}
-		_, html, ok, err := sentNode(obj.Data, chatID)
+		nodeID, html, ok, err := sentNode(obj.Data, chatID, nodeName)
 		if err != nil {
 			return Sent{}, err
 		}
 		if !ok {
 			continue
+		}
+		if chatID <= 0 && nodeID > 0 {
+			chatID = nodeID
+		}
+		if nodeID > 0 {
+			sent.ChatID = nodeID
 		}
 		text, found := chatMsgText(html)
 		text = strings.TrimSpace(text)
@@ -70,6 +81,9 @@ func ParseSent(body []byte, chatID int64) (Sent, error) {
 			sent.Text = mark.Text
 			sent.HasText = true
 		}
+	}
+	if sent.ChatID == 0 && chatID > 0 {
+		sent.ChatID = chatID
 	}
 	return sent, nil
 }
@@ -126,10 +140,11 @@ func responseError(raw json.RawMessage) (string, bool) {
 	return strings.TrimSpace(string(val)), true
 }
 
-func sentNode(raw json.RawMessage, chatID int64) (int64, string, bool, error) {
+func sentNode(raw json.RawMessage, chatID int64, nodeName string) (int64, string, bool, error) {
 	var data struct {
 		Node struct {
-			ID json.RawMessage `json:"id"`
+			ID   json.RawMessage `json:"id"`
+			Name string          `json:"name"`
 		} `json:"node"`
 		Messages []struct {
 			ID   json.RawMessage `json:"id"`
@@ -140,18 +155,24 @@ func sentNode(raw json.RawMessage, chatID int64) (int64, string, bool, error) {
 		return 0, "", false, fmt.Errorf("%w: node", errChat)
 	}
 	nodeID, err := jsonInt(data.Node.ID)
-	if err != nil || nodeID != chatID {
+	matched := err == nil && chatID > 0 && nodeID == chatID
+	if !matched && nodeName != "" && strings.TrimSpace(data.Node.Name) == nodeName {
+		matched = true
+	}
+	if !matched {
 		return 0, "", false, nil
+	}
+	if err != nil {
+		nodeID = 0
 	}
 	if len(data.Messages) == 0 {
 		return 0, "", true, fmt.Errorf("%w: messages", errChat)
 	}
 	last := data.Messages[len(data.Messages)-1]
-	id, err := jsonInt(last.ID)
-	if err != nil {
+	if _, err := jsonInt(last.ID); err != nil {
 		return 0, "", true, fmt.Errorf("%w: id", errChat)
 	}
-	return id, last.HTML, true, nil
+	return nodeID, last.HTML, true, nil
 }
 
 func jsonInt(raw json.RawMessage) (int64, error) {
