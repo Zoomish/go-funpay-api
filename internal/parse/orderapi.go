@@ -23,6 +23,7 @@ type OrderData struct {
 	GameID      int64
 	Description string
 	Player      string
+	Fields      map[string]string
 	Secrets     []string
 	Review      *OrderReview
 }
@@ -116,6 +117,7 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 		NodeID:     row.Section.LocalID,
 		GameID:     row.Game.ID,
 		Player:     row.TypeData.Player,
+		Fields:     orderFields(row.TypeData.Fields),
 	}
 	if row.UID == "" {
 		out.ID = orderID
@@ -159,6 +161,34 @@ func quantityOf(raw json.RawMessage) (int64, error) {
 		return 0, fmt.Errorf("%w: quantity", errOrder)
 	}
 	return n, nil
+}
+
+func orderFields(raw map[string]struct {
+	Value json.RawMessage `json:"value"`
+}) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(raw))
+	for name, field := range raw {
+		out[name] = fieldText(field.Value)
+	}
+	return out
+}
+
+func fieldText(raw json.RawMessage) string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	if loc := localized(raw); loc != "" {
+		return loc
+	}
+	return string(raw)
 }
 
 func localized(raw json.RawMessage) string {

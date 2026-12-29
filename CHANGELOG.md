@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- `SendNodeMessage` пишет в чат по числовому id или имени узла `users-X-Y`. `SendOrderMessage` читает `Order.NodeName` и отправляет текст в чат этого заказа. POST не повторяется.
+## 1.6.9
+
+- `Order.Fields` отдаёт поля формы заказа из `type_data.fields`. `Player` по-прежнему берётся только из `type_data.player`.
 
 ## 1.6.8
 

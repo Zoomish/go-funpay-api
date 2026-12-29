@@ -26,6 +26,7 @@ const (
 
 // Order — один заказ. Amount — сумма, Quantity — число единиц.
 // NodeName — имя узла чата, не id чата и не [Node.ID].
+// Fields — значения полей формы заказа. Ключ username не подменяет Player.
 type Order struct {
 	ID          string
 	Status      string
@@ -40,6 +41,7 @@ type Order struct {
 	GameID      int64
 	Description string
 	Player      string
+	Fields      map[string]string
 	Secrets     []string
 	// Review — отзыв этого заказа. nil, если текста, оценки и ответа нет.
 	Review *Review
@@ -126,6 +128,7 @@ func orderFrom(got parse.OrderData) Order {
 		GameID:      got.GameID,
 		Description: got.Description,
 		Player:      got.Player,
+		Fields:      got.Fields,
 		Secrets:     got.Secrets,
 	}
 	if got.Review != nil {

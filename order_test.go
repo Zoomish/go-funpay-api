@@ -28,6 +28,23 @@ func TestOrder(t *testing.T) {
 	}
 }
 
+func TestOrderKeepsFormFields(t *testing.T) {
+	t.Parallel()
+	const page = `{"status":"SUCCESS","data":{"STAR50":{"order_uid":"STAR50","game":{"game_id":224},"section":{"local_id":2418},"buyer":{"user_id":5,"name":"buyer"},"seller":{"user_id":9,"name":"seller"},"currency":"USD","amount":"0.88","status":"paid","chat":{"node_name":"users-5-9"},"type_data":{"amount":"1","player":"","fields":{"summary":{"value":{"ru":"50 звёзд, По username"}},"username":{"value":"durov"}}}}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	got, err := c.Order(context.Background(), "STAR50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Player != "" || got.Fields["username"] != "durov" || got.Fields["summary"] != "50 звёзд, По username" {
+		t.Fatalf("%#v", got)
+	}
+}
+
 func TestOrderProtocol(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
