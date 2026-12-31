@@ -523,3 +523,82 @@ func TestPollBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPollAcceptsPartialObjects(t *testing.T) {
+	t.Parallel()
+	tick1 := readTestdata(t, "testdata/runner_tick1.json")
+	trade1 := readTestdata(t, "testdata/orders_trade.html")
+	trade2 := readTestdata(t, "testdata/orders_trade_next.html")
+	ordersOnly := []byte(`{"objects":[{"type":"orders_counters","tag":"oc2","data":{"buyer":0,"seller":2}}]}`)
+	chatsOnly := []byte(`{"objects":[{"type":"chat_bookmarks","tag":"bm2","data":{"html":"<div class=\"contact-list\"><a class=\"contact-item\" data-id=\"10\" data-node-msg=\"101\" data-user-msg=\"1\"><div class=\"media-user-name\">Alice</div><div class=\"contact-item-message\">next</div></a></div>"}}]}`)
+	var posts atomic.Int32
+	var sales atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/runner/":
+			body, _ := io.ReadAll(r.Body)
+			form, err := url.ParseQuery(string(body))
+			if err != nil {
+				t.Errorf("form %v", err)
+			}
+			objects := form.Get("objects")
+			n := posts.Add(1)
+			switch n {
+			case 1:
+				_, _ = w.Write(tick1)
+			case 2:
+				if !strings.Contains(objects, "bm1") || !strings.Contains(objects, "oc1") {
+					t.Errorf("second tags %s", objects)
+				}
+				_, _ = w.Write(ordersOnly)
+			case 3:
+				if !strings.Contains(objects, "bm1") || !strings.Contains(objects, "oc2") {
+					t.Errorf("third tags %s", objects)
+				}
+				_, _ = w.Write(chatsOnly)
+			default:
+				if !strings.Contains(objects, "bm2") || !strings.Contains(objects, "oc2") {
+					t.Errorf("later tags %s", objects)
+				}
+				_, _ = w.Write([]byte(`{"objects":[]}`))
+			}
+		case "/orders/trade":
+			if sales.Add(1) == 1 {
+				_, _ = w.Write(trade1)
+				return
+			}
+			_, _ = w.Write(trade2)
+		default:
+			t.Errorf("path %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	c.setSession("csrf-test", 42)
+	runner := NewRunner(c)
+
+	if _, err := runner.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	events, err := runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Kind != EventNewOrder || events[0].Order == nil || events[0].Order.ID != "NEWID" {
+		t.Fatalf("orders %#v", events)
+	}
+	events, err = runner.Poll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Kind != EventNewMessage || events[0].Message == nil || events[0].Message.Text != "next" {
+		t.Fatalf("chats %#v", events)
+	}
+	if sales.Load() != 3 {
+		t.Fatalf("sales %d", sales.Load())
+	}
+	if _, err := runner.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

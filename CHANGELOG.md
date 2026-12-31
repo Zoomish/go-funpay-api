@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.6.10
+
+- `Poll` принимает ответ `/runner/`, где пришёл только `orders_counters` или только `chat_bookmarks`. Снимок и метка стороны без объекта не сбрасываются.
+
 ## 1.6.9
 
 - `Order.Fields` отдаёт поля формы заказа из `type_data.fields`. `Player` по-прежнему берётся только из `type_data.player`.

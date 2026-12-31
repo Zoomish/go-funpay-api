@@ -72,6 +72,7 @@ func (r *Runner) WatchPurchases(on bool) {
 
 // Poll возвращает, что появилось с прошлого успешного тика.
 // Пока снимка нет, ответ с данными только записывает его. Пустой ответ не меняет снимок и отдаёт nil, nil.
+// Если пришёл только один из объектов чатов или заказов, снимок второй стороны не меняется.
 // Последовательные вызовы разрешены. Параллельный Poll — [ErrPollBusy].
 // Покупки читаются, только если включён [Runner.WatchPurchases].
 // Пустая сессия — [ErrSession].
@@ -99,16 +100,19 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	html, nextChat, nextOrder, err := parseRunner(runnerBody)
+	html, nextChat, nextOrder, sawHTML, sawCounter, err := parseRunner(runnerBody)
 	if errors.Is(err, errRunnerQuiet) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	bookmarks, err := parse.ParseBookmarks([]byte(html))
-	if err != nil {
-		return nil, r.client.parseErr(err)
+	var bookmarks []parse.Bookmark
+	if sawHTML {
+		bookmarks, err = parse.ParseBookmarks([]byte(html))
+		if err != nil {
+			return nil, r.client.parseErr(err)
+		}
 	}
 	_, _, tradeBody, _, err := r.client.do(ctx, request{
 		method:     http.MethodGet,
@@ -140,7 +144,7 @@ func (r *Runner) Poll(ctx context.Context) ([]Event, error) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.commit(bookmarks, orders, bought, watch, nextChat, nextOrder), nil
+	return r.commit(bookmarks, orders, bought, watch, nextChat, nextOrder, sawHTML, sawCounter), nil
 }
 
 func (r *Runner) postRunner(ctx context.Context, chatTag, orderTag string) ([]byte, error) {
@@ -190,10 +194,17 @@ func runnerObjects(userID int64, chatTag, orderTag string) ([]byte, error) {
 	return objects, nil
 }
 
-func (r *Runner) commit(chats []parse.Bookmark, orders, bought []parse.TradeOrder, watch bool, chatTag, orderTag string) []Event {
+func (r *Runner) commit(chats []parse.Bookmark, orders, bought []parse.TradeOrder, watch bool, chatTag, orderTag string, sawHTML, sawCounter bool) []Event {
 	var purchases []Event
 	if watch {
 		purchases = r.purchaseEvents(bought)
+	}
+	if !sawHTML {
+		chatTag = r.chatTag
+		chats = bookmarksFromSnapshot(r.chats)
+	}
+	if !sawCounter {
+		orderTag = r.orderTag
 	}
 	if !r.ready {
 		r.store(chats, orders, chatTag, orderTag)
@@ -318,13 +329,13 @@ func (r *Runner) pruneOutgoing() {
 	}
 }
 
-func parseRunner(body []byte) (string, string, string, error) {
+func parseRunner(body []byte) (string, string, string, bool, bool, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(body, &top); err != nil || len(top["objects"]) == 0 || string(top["objects"]) == "null" {
-		return "", "", "", fmt.Errorf("%w: runner", ErrParse)
+		return "", "", "", false, false, fmt.Errorf("%w: runner", ErrParse)
 	}
 	if bytes.Equal(bytes.TrimSpace(top["objects"]), []byte("[]")) {
-		return "", "", "", errRunnerQuiet
+		return "", "", "", false, false, errRunnerQuiet
 	}
 	var doc struct {
 		Objects []struct {
@@ -334,7 +345,7 @@ func parseRunner(body []byte) (string, string, string, error) {
 		} `json:"objects"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
-		return "", "", "", fmt.Errorf("%w: runner", ErrParse)
+		return "", "", "", false, false, fmt.Errorf("%w: runner", ErrParse)
 	}
 	var (
 		html       string
@@ -350,7 +361,7 @@ func parseRunner(body []byte) (string, string, string, error) {
 				HTML *string `json:"html"`
 			}
 			if len(obj.Data) == 0 || string(obj.Data) == "null" || json.Unmarshal(obj.Data, &data) != nil || data.HTML == nil {
-				return "", "", "", fmt.Errorf("%w: bookmarks", ErrParse)
+				return "", "", "", false, false, fmt.Errorf("%w: bookmarks", ErrParse)
 			}
 			html = *data.HTML
 			chatTag = obj.Tag
@@ -360,8 +371,16 @@ func parseRunner(body []byte) (string, string, string, error) {
 			sawCounter = true
 		}
 	}
-	if !sawHTML || !sawCounter {
-		return "", "", "", fmt.Errorf("%w: objects", ErrParse)
+	if !sawHTML && !sawCounter {
+		return "", "", "", false, false, fmt.Errorf("%w: objects", ErrParse)
 	}
-	return html, chatTag, orderTag, nil
+	return html, chatTag, orderTag, sawHTML, sawCounter, nil
+}
+
+func bookmarksFromSnapshot(chats map[int64]int64) []parse.Bookmark {
+	out := make([]parse.Bookmark, 0, len(chats))
+	for id, msgID := range chats {
+		out = append(out, parse.Bookmark{ID: id, MessageID: msgID})
+	}
+	return out
 }
