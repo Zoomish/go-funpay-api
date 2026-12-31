@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `Order.OfferID` читает номер лота из `type_data.offer_id`. `Order.PaidAt` читает время оплаты из `paid_at`. Пустые значения не ошибка чтения.
+
+## 1.6.11
+
+- `Order.OfferID` читает номер лота из `type_data.offer_id`. `Order.PaidAt` читает время оплаты из `paid_at`. Пустые значения не ошибка чтения.
+
 ## 1.6.10
 
 - `Poll` принимает ответ `/runner/`, где пришёл только `orders_counters` или только `chat_bookmarks`. Снимок и метка стороны без объекта не сбрасываются.

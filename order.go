@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Zoomish/go-funpay-api/internal/parse"
 )
@@ -27,6 +28,8 @@ const (
 // Order — один заказ. Amount — сумма, Quantity — число единиц.
 // NodeName — имя узла чата, не id чата и не [Node.ID].
 // Fields — значения полей формы заказа. Ключ username не подменяет Player.
+// OfferID — номер объявления FunPay. Пустая строка, если площадка его не отдала.
+// PaidAt — время оплаты на FunPay. Нулевое, если времени нет.
 type Order struct {
 	ID          string
 	Status      string
@@ -43,6 +46,8 @@ type Order struct {
 	Player      string
 	Fields      map[string]string
 	Secrets     []string
+	OfferID     string
+	PaidAt      time.Time
 	// Review — отзыв этого заказа. nil, если текста, оценки и ответа нет.
 	Review *Review
 }
@@ -130,6 +135,8 @@ func orderFrom(got parse.OrderData) Order {
 		Player:      got.Player,
 		Fields:      got.Fields,
 		Secrets:     got.Secrets,
+		OfferID:     got.OfferID,
+		PaidAt:      got.PaidAt,
 	}
 	if got.Review != nil {
 		out.Review = &Review{

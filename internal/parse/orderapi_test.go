@@ -31,3 +31,47 @@ func TestParseOrderKeepsFormFields(t *testing.T) {
 		t.Fatalf("empty %#v", got.Fields)
 	}
 }
+
+func TestParseOrderOfferAndPaidAt(t *testing.T) {
+	t.Parallel()
+	const body = `{"status":"SUCCESS","data":{"AB":{"order_uid":"AB","currency":"USD","amount":"0.83","status":"closed","created_at":"2026-12-31T14:28:38Z","paid_at":"2026-12-31T14:28:52Z","section":{"local_id":2418},"type_data":{"amount":"1","offer_id":86790408,"node":{"node_id":2418}}}}}`
+	got, err := ParseOrder([]byte(body), "AB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OfferID != "86790408" || got.PaidAt.UTC().Format("2006-01-02T15:04:05Z") != "2026-12-31T14:28:52Z" || got.NodeID != 2418 {
+		t.Fatalf("%#v", got)
+	}
+}
+
+func TestParseOrderWithoutOfferAndPaidAt(t *testing.T) {
+	t.Parallel()
+	const body = `{"status":"SUCCESS","data":{"AB":{"order_uid":"AB","currency":"USD","amount":"2.50","status":"paid","created_at":"2026-12-31T14:28:38Z","section":{"local_id":2418},"type_data":{"amount":"1","node":{"node_id":2418}}}}}`
+	got, err := ParseOrder([]byte(body), "AB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OfferID != "" || !got.PaidAt.IsZero() || got.NodeID != 2418 {
+		t.Fatalf("%#v", got)
+	}
+}
+
+func TestParseOrderPaidAtWithoutZone(t *testing.T) {
+	t.Parallel()
+	const body = `{"status":"SUCCESS","data":{"AB":{"order_uid":"AB","currency":"USD","amount":"2.50","status":"paid","paid_at":"2026-12-31 14:28:52","type_data":{"amount":"1"}}}}`
+	got, err := ParseOrder([]byte(body), "AB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.PaidAt.IsZero() {
+		t.Fatalf("%#v", got)
+	}
+}
+
+func TestParseOrderPaidAtBroken(t *testing.T) {
+	t.Parallel()
+	const body = `{"status":"SUCCESS","data":{"AB":{"order_uid":"AB","currency":"USD","amount":"2.50","status":"paid","paid_at":"yesterday","type_data":{"amount":"1"}}}}`
+	if _, err := ParseOrder([]byte(body), "AB"); err == nil {
+		t.Fatal("paid_at")
+	}
+}

@@ -53,6 +53,10 @@ func TestParseTradeWithoutID(t *testing.T) {
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty %#v %v", empty, err)
 	}
+	dated, _, err := ParseTrade([]byte(`<div class="dyn-table"><a class="tc-item" href="/orders/B98UCE6L/"><div class="tc-date"><div class="tc-date-time">вчера, 17:28</div></div><div class="tc-order">#B98UCE6L</div><div class="tc-user">buyer</div><div class="tc-status">Закрыт</div><div class="tc-price">0.83 <span class="unit">$</span></div></a></div>`))
+	if err != nil || len(dated) != 1 || dated[0].ID != "B98UCE6L" || dated[0].User != "buyer" || dated[0].Status != "Закрыт" || !dated[0].HasPrice {
+		t.Fatalf("dated %#v %v", dated, err)
+	}
 }
 
 func TestParseOrderFilters(t *testing.T) {

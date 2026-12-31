@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type OrderData struct {
@@ -25,6 +26,8 @@ type OrderData struct {
 	Player      string
 	Fields      map[string]string
 	Secrets     []string
+	OfferID     string
+	PaidAt      time.Time
 	Review      *OrderReview
 }
 
@@ -55,10 +58,11 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 		return OrderData{}, fmt.Errorf("%w: missing", errOrder)
 	}
 	var row struct {
-		UID      string `json:"order_uid"`
-		Status   string `json:"status"`
-		Currency string `json:"currency"`
-		Amount   string `json:"amount"`
+		UID      string          `json:"order_uid"`
+		Status   string          `json:"status"`
+		Currency string          `json:"currency"`
+		Amount   string          `json:"amount"`
+		PaidAt   json.RawMessage `json:"paid_at"`
 		Game     struct {
 			ID int64 `json:"game_id"`
 		} `json:"game"`
@@ -78,9 +82,10 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 		} `json:"chat"`
 		Review   json.RawMessage `json:"review"`
 		TypeData struct {
-			Amount json.RawMessage `json:"amount"`
-			Player string          `json:"player"`
-			Fields map[string]struct {
+			Amount  json.RawMessage `json:"amount"`
+			Player  string          `json:"player"`
+			OfferID json.RawMessage `json:"offer_id"`
+			Fields  map[string]struct {
 				Value json.RawMessage `json:"value"`
 			} `json:"fields"`
 			Secrets []struct {
@@ -103,6 +108,14 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 	if err != nil {
 		return OrderData{}, err
 	}
+	offerID, err := offerIDOf(row.TypeData.OfferID)
+	if err != nil {
+		return OrderData{}, err
+	}
+	paidAt, err := paidAtOf(row.PaidAt)
+	if err != nil {
+		return OrderData{}, err
+	}
 	out := OrderData{
 		ID:         row.UID,
 		Status:     row.Status,
@@ -118,6 +131,8 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 		GameID:     row.Game.ID,
 		Player:     row.TypeData.Player,
 		Fields:     orderFields(row.TypeData.Fields),
+		OfferID:    offerID,
+		PaidAt:     paidAt,
 	}
 	if row.UID == "" {
 		out.ID = orderID
@@ -132,6 +147,70 @@ func ParseOrder(body []byte, orderID string) (OrderData, error) {
 	}
 	out.Review = review
 	return out, nil
+}
+
+func offerIDOf(raw json.RawMessage) (string, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var text string
+	if raw[0] == '"' {
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return "", fmt.Errorf("%w: offer", errOrder)
+		}
+		text = strings.TrimSpace(text)
+	} else {
+		text = string(raw)
+	}
+	if text == "" {
+		return "", nil
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || n < 0 {
+		return "", fmt.Errorf("%w: offer", errOrder)
+	}
+	if n == 0 {
+		return "", nil
+	}
+	return strconv.FormatInt(n, 10), nil
+}
+
+func paidAtOf(raw json.RawMessage) (time.Time, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return time.Time{}, nil
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return time.Time{}, fmt.Errorf("%w: paid", errOrder)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return time.Time{}, nil
+	}
+	paid, err := time.Parse(time.RFC3339Nano, text)
+	if err == nil {
+		return paid, nil
+	}
+	if paidAtWithoutZone(text) {
+		return time.Time{}, nil
+	}
+	return time.Time{}, fmt.Errorf("%w: paid", errOrder)
+}
+
+func paidAtWithoutZone(text string) bool {
+	for _, layout := range []string{
+		"2006-01-02T15:04:05",
+		"2006-01-02T15:04:05.999999999",
+		"2006-01-02 15:04:05",
+		"2006-01-02",
+	} {
+		if _, err := time.Parse(layout, text); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func quantityOf(raw json.RawMessage) (int64, error) {

@@ -36,6 +36,23 @@ func TestSalesCursor(t *testing.T) {
 	}
 }
 
+func TestSalesDoesNotInventOfferOrPaid(t *testing.T) {
+	t.Parallel()
+	const page = `<div class="dyn-table"><a class="tc-item" href="/orders/B98UCE6L/"><div class="tc-date"><div class="tc-date-time">вчера, 17:28</div><div class="tc-date-left">9 часов назад</div></div><div class="tc-order">#B98UCE6L</div><div class="order-desc"><div>50 звёзд, По username, Zoomish</div><div class="text-muted">Telegram, Звёзды</div></div><div class="tc-user">buyer</div><div class="tc-status">Закрыт</div><div class="tc-price">0.83 <span class="unit">$</span></div></a></div>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, page)
+	}))
+	t.Cleanup(srv.Close)
+	c := testClient(t, srv, Options{})
+	list, err := c.Sales(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Orders) != 1 || list.Orders[0].ID != "B98UCE6L" || list.Orders[0].User != "buyer" || list.Orders[0].Status != "Закрыт" || !list.Orders[0].HasPrice {
+		t.Fatalf("%#v", list.Orders)
+	}
+}
+
 func TestPurchaseUser(t *testing.T) {
 	t.Parallel()
 	const page = `<div class="dyn-table"><a class="tc-item" href="/orders/AB/"><div class="tc-user"><div class="media-user-name">Seller</div><div class="media-user-status">онлайн</div></div><div class="tc-status">Оплачен</div><div class="tc-price">10 ₽</div></a></div>`
